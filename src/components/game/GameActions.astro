@@ -1,0 +1,42 @@
+---
+import { messages } from '../../i18n';
+import type { GameSummary } from '../../lib/content/views';
+import LinkButton from '../shared/LinkButton.astro';
+
+interface Props {
+  game: GameSummary;
+}
+
+const { game: { lang, cta } } = Astro.props;
+const ui = messages[lang];
+---
+
+<div class="game-actions">
+  <LinkButton label={ui.cta[cta.primary.labelKey]} href={cta.primary.href}
+    external={cta.primary.external} unavailableText={ui.ctaUnavailable} />
+  {cta.secondary && <LinkButton label={ui.cta[cta.secondary.labelKey]} href={cta.secondary.href}
+    external={cta.secondary.external} variant="secondary" />}
+</div>
+
+<style>
+  .game-actions {
+    display: grid;
+    gap: 10px;
+  }
+
+  .game-actions :global(.link-button) {
+    justify-content: space-between;
+    gap: 12px;
+    border-radius: 0;
+  }
+
+  .game-actions :global(.link-button)::after {
+    content: "";
+    display: block;
+    inline-size: 16px;
+    block-size: 10px;
+    flex: none;
+    background: currentColor;
+    clip-path: polygon(0 44%, 86% 44%, 65% 12%, 72% 0, 100% 50%, 72% 100%, 65% 88%, 86% 56%, 0 56%);
+  }
+</style>

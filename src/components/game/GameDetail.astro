@@ -1,0 +1,155 @@
+---
+import { messages } from '../../i18n';
+import type { GameDetail } from '../../lib/content/views';
+import { routePath } from '../../lib/routing';
+import LinkButton from '../shared/LinkButton.astro';
+import MediaFrame from '../shared/MediaFrame.astro';
+import Section from '../shared/Section.astro';
+import type { Trailer } from '../shared/trailer';
+import GameActions from './GameActions.astro';
+import GameGallery from './GameGallery.astro';
+import GameHero from './GameHero.astro';
+
+interface Props {
+  game: GameDetail<unknown>;
+  preview: boolean;
+  trailer?: Trailer;
+}
+
+const { game, preview, trailer } = Astro.props;
+const { lang, featureViews, gallery, relatedPosts, releaseInfo } = game;
+const ui = messages[lang];
+const labels = lang === 'ja'
+  ? { featuresPending: 'ゲームの特徴は準備中です。', releaseDate: '発売日', releasePending: '発売日等は詳細が決まり次第お知らせします。' }
+  : { featuresPending: 'Game features are coming soon.', releaseDate: 'Release date', releasePending: 'The release date will be announced when details are confirmed.' };
+const dateFormat = new Intl.DateTimeFormat(lang, { dateStyle: 'long', timeZone: 'UTC', calendar: 'gregory' });
+const releaseDate = game.publication === 'ready' ? releaseInfo.releaseDate : undefined;
+---
+
+<article class="game-detail" aria-labelledby="game-title">
+  <GameHero game={game} preview={preview} trailer={trailer} />
+
+  <Section class="game-section game-story-section">
+    <div class:list={['game-story', preview && 'game-story-with-media']}>
+      <div>
+        {game.storyHeading && <p class="game-story-label">{ui.story}</p>}
+        <h2>{game.storyHeading ?? ui.story}</h2>
+        <div class="prose-body"><slot /></div>
+      </div>
+      {preview && <div class="game-story-media"><MediaFrame lang={lang} preview /></div>}
+    </div>
+  </Section>
+
+  {(featureViews.length > 0 || preview) && (
+    <Section heading={ui.features} class="game-section">
+      {featureViews.length > 0 ? (
+        <ul class="game-features" role="list">
+          {featureViews.map(({ title, description, media }) => (
+            <li>
+              <h3>{title}</h3>
+              <p>{description}</p>
+              {media && <MediaFrame lang={lang} media={media} />}
+            </li>
+          ))}
+        </ul>
+      ) : <p class="game-pending">{labels.featuresPending}</p>}
+    </Section>
+  )}
+
+  {(gallery.length > 0 || preview) && <GameGallery lang={lang} gallery={gallery} />}
+
+  <section class="game-release" aria-label={ui.releaseInfo}>
+    <div>
+      <h2>{ui.platform[releaseInfo.platformLabelCode]}</h2>
+      {releaseDate && <p>{labels.releaseDate} <time datetime={releaseDate}>{dateFormat.format(new Date(releaseDate))}</time></p>}
+      {game.status === 'development' && <p>{labels.releasePending}</p>}
+    </div>
+    <GameActions game={game} />
+  </section>
+
+  <div class="game-information">
+    <Section heading={ui.relatedPosts} class="game-section">
+      {relatedPosts.length > 0 ? (
+        <ul class="game-news" role="list">
+          {relatedPosts.map((post) => (
+            <li>
+              <p class="record-meta">
+                {post.date && <time datetime={post.date}>{dateFormat.format(new Date(post.date))}</time>}
+                <span>{ui.postType[post.type]}</span>
+                {preview && <span>{post.publication === 'draft' ? ui.draft : ui.candidate}</span>}
+              </p>
+              <a href={post.detailPath}>{post.title}</a>
+            </li>
+          ))}
+        </ul>
+      ) : <p class="game-pending">{ui.noNews}</p>}
+      <LinkButton label={ui.backToNews} href={routePath(lang, 'news')} variant="secondary" />
+    </Section>
+
+    <Section heading={ui.support} class="game-section">
+      <LinkButton label={ui.faq} href={routePath(lang, 'support')} variant="secondary" />
+    </Section>
+  </div>
+</article>
+
+<style>
+  .game-detail {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: clamp(24px, 4vw, 56px);
+  }
+
+  .game-detail :global(.game-section) {
+    border-block-start: 0;
+    padding-block-start: 0;
+  }
+
+  .game-detail :global(.game-story-section) {
+    border-block-start: 1px solid var(--game-section-rule, var(--outline));
+    padding-block-start: clamp(20px, 3vw, 36px);
+  }
+
+  .game-detail :global(.game-section > h2), .game-story h2 { margin-block-end: clamp(14px, 2vw, 24px); }
+
+  .game-story, .game-information, .game-release, .game-features {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: clamp(14px, 3vw, 32px);
+  }
+
+  .game-story h2 { margin-block-start: 4px; }
+
+  .game-story-label { color: var(--link); font-size: 0.875rem; }
+
+  .game-story-media { min-inline-size: 0; }
+
+  .game-features li {
+    display: grid;
+    align-content: start;
+    gap: 10px;
+    padding-block-start: 12px;
+    border-block-start: 1px solid var(--game-section-rule, var(--outline));
+  }
+
+  .game-features h3 { color: var(--link); }
+
+  .game-features :global(img) { inline-size: 100%; }
+
+  .game-release {
+    padding: clamp(20px, 3vw, 36px);
+    background: var(--game-release-panel, var(--surface));
+    border: 1px solid var(--game-release-border, var(--outline));
+  }
+
+  .game-release p { margin-block-start: 12px; color: var(--muted); }
+
+  .game-news li { padding-block: 10px; border-block-end: 1px solid var(--outline); }
+
+  .game-pending { color: var(--muted); }
+
+  @media (min-width: 768px) {
+    .game-story-with-media, .game-information { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .game-features { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .game-release { grid-template-columns: minmax(0, 1fr) minmax(15rem, 26%); align-items: center; }
+  }
+</style>

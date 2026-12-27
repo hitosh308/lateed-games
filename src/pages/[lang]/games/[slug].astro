@@ -1,10 +1,8 @@
 ---
 import type { GetStaticPaths } from 'astro';
+import GameDetail from '../../../components/game/GameDetail.astro';
+import { getGameTrailer } from '../../../components/game/trailers';
 import Breadcrumbs from '../../../components/shared/Breadcrumbs.astro';
-import LinkButton from '../../../components/shared/LinkButton.astro';
-import MediaFrame from '../../../components/shared/MediaFrame.astro';
-import Section from '../../../components/shared/Section.astro';
-import StatusLabel from '../../../components/shared/StatusLabel.astro';
 import { languages, messages } from '../../../i18n';
 import SiteLayout from '../../../layouts/SiteLayout.astro';
 import { getGame, getGames, loadSiteContent } from '../../../lib/content';
@@ -23,43 +21,16 @@ if (!game) throw new Error(`Missing game view: ${lang}/${slug}`);
 const { Content } = await game.renderedStory();
 const route = { kind: 'game', lang, slug } as const;
 const ui = messages[lang];
-const preview = content.options.mode === 'preview';
-const breadcrumbs = [{ label: ui.home, href: routePath(lang, 'home') }, { label: ui.games, href: routePath(lang, 'games') }, { label: game.title }];
+const breadcrumbs = [
+  { label: ui.home, href: routePath(lang, 'home') },
+  { label: ui.games, href: routePath(lang, 'games') },
+  { label: game.title },
+];
 ---
 
 <SiteLayout lang={lang} route={route} content={content} meta={makePageMeta(route, content, content.options.mode)} theme={game.theme}>
   <Breadcrumbs lang={lang} items={breadcrumbs} />
-  <div class="detail-heading">
-    <h1 class="detail-title">{game.title}</h1>
-    <p class="record-meta">
-      <StatusLabel status={game.status} lang={lang} />
-      <span>{game.genre}</span>
-      {preview && <span>{game.publication === 'draft' ? ui.draft : ui.candidate}</span>}
-    </p>
-    <p>{game.summary}</p>
-    <div class="actions">
-      <LinkButton label={ui.cta[game.cta.primary.labelKey]} href={game.cta.primary.href}
-        external={game.cta.primary.external} unavailableText={ui.ctaUnavailable} />
-      {game.cta.secondary && <LinkButton label={ui.cta[game.cta.secondary.labelKey]} href={game.cta.secondary.href} external variant="secondary" />}
-    </div>
-  </div>
-  {game.hero && <MediaFrame lang={lang} media={game.hero} priority />}
-  <Section heading={game.storyHeading ?? ui.story}>
-    <div class="prose-body"><Content /></div>
-  </Section>
-  {game.featureViews.length > 0 && <Section heading={ui.features}>
-    {game.featureViews.map((feature) => (
-      <div><h3>{feature.title}</h3><p>{feature.description}</p>{feature.media && <MediaFrame lang={lang} media={feature.media} />}</div>
-    ))}
-  </Section>}
-  {game.gallery.length > 0 && <Section heading={ui.gallery}>
-    {game.gallery.map((media) => <MediaFrame lang={lang} media={media} />)}
-  </Section>}
-  <Section heading={ui.releaseInfo}>
-    <p>{ui.platform[game.releaseInfo.platformLabelCode]}</p>
-    {game.releaseInfo.releaseDate && <time datetime={game.releaseInfo.releaseDate}>{game.releaseInfo.releaseDate}</time>}
-  </Section>
-  {game.relatedPosts.length > 0 && <Section heading={ui.relatedPosts}>
-    <ul class="link-list">{game.relatedPosts.map((post) => <li><a href={post.detailPath}>{post.title}</a></li>)}</ul>
-  </Section>}
+  <GameDetail game={game} trailer={getGameTrailer(slug, lang, content)} preview={content.options.mode === 'preview'}>
+    <Content />
+  </GameDetail>
 </SiteLayout>
