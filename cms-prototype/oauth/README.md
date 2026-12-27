@@ -39,3 +39,5 @@ publish_mode: editorial_workflow
 ```
 
 PHP は HTTPS、Host、OAuth 開始ブラウザーの Fetch Metadata を検証する。GitHub を経由するポップアップの opener が保持され、同一オリジンからの応答が届くことを対象ブラウザーで確認する。CMS の `公開` 操作に対する最終的な制御は、GitHub の `main` の保護ルールで行う。
+
+GitHub App のユーザー認証を試す場合は、`auth_mode: github_app`、インストールとリポジトリの数値 ID、同じリポジトリを参照する検証用 Decap 設定を使う。App の登録・権限・実機確認は [WEB-003B-01 オーナー手順](../../docs/cms-prototype/WEB-003B-01-owner.md) を参照。

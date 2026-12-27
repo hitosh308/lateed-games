@@ -9,7 +9,9 @@ use RuntimeException;
 const AUTHORIZE = 'https://github.com/login/oauth/authorize';
 const TOKEN = 'https://github.com/login/oauth/access_token';
 const API = 'https://api.github.com';
+// Decap's popup sends this value in both modes. Only OAuth Apps request it from GitHub.
 const SCOPE = 'public_repo';
+const APP_TOKEN_MAX_TTL = 28800;
 const STATE_TTL = 300;
 
 final class OAuthRejected extends RuntimeException {}
@@ -39,6 +41,19 @@ function config(array $input): array
         }
     }
 
+    $mode = $input['auth_mode'] ?? 'oauth_app';
+    if (!in_array($mode, ['oauth_app', 'github_app'], true)) {
+        throw new OAuthRejected('Invalid authentication mode.');
+    }
+    if ($mode === 'github_app') {
+        foreach (['installation_id', 'repository_id'] as $key) {
+            if (!is_int($input[$key] ?? null) || $input[$key] < 1) {
+                throw new OAuthRejected('GitHub App requires installation and repository IDs.');
+            }
+        }
+    }
+
+    $input['auth_mode'] = $mode;
     $input['host'] = parse_url($origin, PHP_URL_HOST);
     $input['redirect_uri'] = $origin . '/cms-oauth/callback.php';
     return $input;
@@ -61,14 +76,17 @@ function begin(array $config, array &$session, int $now): string
     $verifier = base64url(random_bytes(32));
     $session['oauth'] = ['state' => $state, 'verifier' => $verifier, 'expires' => $now + STATE_TTL];
 
-    return AUTHORIZE . '?' . http_build_query([
+    $params = [
         'client_id' => $config['client_id'],
         'redirect_uri' => $config['redirect_uri'],
-        'scope' => SCOPE,
         'state' => $state,
         'code_challenge' => base64url(hash('sha256', $verifier, true)),
         'code_challenge_method' => 'S256',
-    ], '', '&', PHP_QUERY_RFC3986);
+    ];
+    if ($config['auth_mode'] === 'oauth_app') {
+        $params['scope'] = SCOPE;
+    }
+    return AUTHORIZE . '?' . http_build_query($params, '', '&', PHP_QUERY_RFC3986);
 }
 
 function consumeState(array &$session, array $query, int $now): string
@@ -100,13 +118,22 @@ function exchange(array $config, array $query, string $verifier, callable $githu
         'redirect_uri' => $config['redirect_uri'],
     ], null);
 
+    $appMode = $config['auth_mode'] === 'github_app';
     $token = $result['access_token'] ?? null;
+    $type = $result['token_type'] ?? null;
     if (
         !is_string($token) || !preg_match('/\A[A-Za-z0-9_]{1,512}\z/D', $token)
-        || strtolower((string) ($result['token_type'] ?? '')) !== 'bearer'
-        || ($result['scope'] ?? null) !== SCOPE
+        || !is_string($type) || strcasecmp($type, 'bearer') !== 0
+        || ($result['scope'] ?? null) !== ($appMode ? '' : SCOPE)
     ) {
         throw new OAuthRejected('GitHub returned an invalid token or scope.');
+    }
+
+    if ($appMode) {
+        $ttl = $result['expires_in'] ?? null;
+        if (!preg_match('/\Aghu_[A-Za-z0-9_]+\z/D', $token) || !is_int($ttl) || $ttl < 1 || $ttl > APP_TOKEN_MAX_TTL) {
+            throw new OAuthRejected('Expected an expiring GitHub App user token.');
+        }
     }
 
     $user = $github(API . '/user', null, $token);
@@ -114,11 +141,16 @@ function exchange(array $config, array $query, string $verifier, callable $githu
         throw new OAuthRejected('GitHub user is outside the editor allowlist.');
     }
 
+    if ($appMode) {
+        assertAppInstallation($config, $token, $github);
+    }
+
     $repo = $github(API . '/repos/' . $config['repository'], null, $token);
     $name = $repo['full_name'] ?? null;
     $permissions = $repo['permissions'] ?? [];
     if (
         !is_string($name) || strcasecmp($name, $config['repository']) !== 0
+        || ($appMode && ($repo['id'] ?? null) !== $config['repository_id'])
         || ($repo['private'] ?? true) !== false
         || ($permissions['push'] ?? false) !== true
         || ($permissions['maintain'] ?? true) !== false
@@ -128,6 +160,32 @@ function exchange(array $config, array $query, string $verifier, callable $githu
     }
 
     return $token;
+}
+
+function assertAppInstallation(array $config, string $token, callable $github): void
+{
+    $installations = $github(API . '/user/installations?per_page=2', null, $token);
+    $installation = $installations['installations'][0] ?? [];
+    $permissions = $installation['permissions'] ?? null;
+    if (
+        ($installations['total_count'] ?? null) !== 1
+        || ($installation['id'] ?? null) !== $config['installation_id']
+        || ($installation['repository_selection'] ?? null) !== 'selected'
+        || !is_array($permissions) || count($permissions) !== 3
+        || ($permissions['metadata'] ?? null) !== 'read'
+        || ($permissions['contents'] ?? null) !== 'write'
+        || ($permissions['pull_requests'] ?? null) !== 'write'
+    ) {
+        throw new OAuthRejected('Expected the configured repository-limited GitHub App installation.');
+    }
+
+    $repositories = $github(API . '/user/installations/' . $config['installation_id'] . '/repositories?per_page=2', null, $token);
+    if (
+        ($repositories['total_count'] ?? null) !== 1
+        || ($repositories['repositories'][0]['id'] ?? null) !== $config['repository_id']
+    ) {
+        throw new OAuthRejected('GitHub App user token must have access to the configured repository only.');
+    }
 }
 
 function popup(string $origin, ?string $token, string $nonce): string
