@@ -41,7 +41,18 @@ npm test
 
 システム依存関係が不足する Linux では、ブラウザのインストール時に `--with-deps` を追加します。環境に Chromium が用意されている場合は、`PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=/usr/bin/chromium npm test` のように実行ファイルを指定できます。テスト用サーバーは `127.0.0.1:4322` を使うため、4321 のプレビューと並行して実行できます。
 
-`main` 宛てPRと `main` へのpushで、GitHub-hosted Linux runner の単一ジョブが `npm ci`、型チェック、静的ビルド、Chromium テストを実行します。npm のダウンロードキャッシュを使用し、GitHub トークンの権限は `contents: read` です。
+`main` 宛て PR と `main` への push で、GitHub-hosted Linux runner の `verify` が型チェック、静的ビルド、Chromium、PHP 認証モックと固定 SHA の配備成果物を検査します。npm のダウンロードキャッシュを使用し、GitHub トークンの権限は `contents: read` です。
+
+本番 CMS の試験には PHP 8.2 以上、OpenSSL、Chrome/Chromium を使います。CMS のブラウザー試験はパッケージ用の同じファイルを展開し、ループバックの HTTPS 経由で PHP の認証入口と GitHub モックを通します。
+
+```sh
+npm ci --prefix cms-prototype
+php cms-prototype/oauth/broker.test.php
+node --test cms-production/tests/release.test.mjs
+npx playwright test -c cms-production/playwright.config.ts
+```
+
+本番版の Decap は `cms-prototype` のロックファイルにある `decap-cms@3.20.0` の配布物から生成します。パッケージ生成器は元のバンドルの SHA-256 を照合し、認証情報をページのメモリに保持する変更と、OAuth ポップアップの送信元ウィンドウを照合する変更を適用します。バージョン更新時は配布ファイル・変更箇所・ブラウザー試験を確認します。 [本番配備手順](cms-production/WEB-010A-owner.md)
 
 ## ディレクトリと責務
 

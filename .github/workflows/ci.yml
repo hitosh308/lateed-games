@@ -30,9 +30,20 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            cms-prototype/package-lock.json
 
       - run: npm ci
+      - run: npm ci --prefix cms-prototype
       - run: npm run check
       - run: npm run build
+      - name: Verify PHP and the fixed-SHA release layout
+        run: |
+          php --version
+          php cms-prototype/oauth/broker.test.php
+          find cms-production -name '*.php' -print0 | xargs -0 -n1 php -l
+          node --test cms-production/tests/release.test.mjs
       - run: npx playwright install --with-deps --only-shell chromium
       - run: npm test
+      - run: npx playwright test -c cms-production/playwright.config.ts

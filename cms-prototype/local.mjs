@@ -17,7 +17,7 @@ if (!Number.isInteger(port) || port < 0 || port > 65535) {
   throw new Error('CMS_PROTOTYPE_PORT must be a TCP port number, or 0 for a free port.');
 }
 try {
-  await access(join(site, 'admin/index.html'));
+  await access(join(site, 'index.html'));
 } catch (error) {
   throw new Error('Run npm run build from the repository root before starting the CMS.', { cause: error });
 }
@@ -60,12 +60,11 @@ await decap.registerLocalGit(app, { logLevel: 'warn' });
 
 app.use('/admin/vendor', express.static(join(root, 'cms-prototype/node_modules/decap-cms/dist')));
 app.use('/admin/prototype-media', express.static(join(sandbox, media)));
-app.use(express.static(site, { setHeaders: (response, filename) => {
-  if (filename.startsWith(join(site, 'admin/'))) {
-    response.setHeader('X-Content-Type-Options', 'nosniff');
-    response.setHeader('X-Frame-Options', 'DENY');
-  }
+app.use('/admin', express.static(join(root, 'cms-prototype/admin'), { setHeaders: (response) => {
+  response.setHeader('X-Content-Type-Options', 'nosniff');
+  response.setHeader('X-Frame-Options', 'DENY');
 } }));
+app.use(express.static(site));
 
 const server = app.listen(port, host, () => {
   console.log(`CMS http://${host}:${server.address().port}/admin/`);
