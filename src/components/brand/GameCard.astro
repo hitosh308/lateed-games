@@ -3,6 +3,8 @@ import { messages } from '../../i18n';
 import type { GameSummary } from '../../lib/content';
 import MediaFrame from '../shared/MediaFrame.astro';
 import StatusLabel from '../shared/StatusLabel.astro';
+import TrailerPlayer from '../shared/TrailerPlayer.astro';
+import type { Trailer } from '../shared/trailer';
 import { brandLabels } from './labels';
 
 interface Props {
@@ -10,9 +12,12 @@ interface Props {
   featured?: boolean;
   platform?: string;
   preview: boolean;
+  trailer?: Trailer;
 }
 
-const { game, featured = false, platform, preview } = Astro.props;
+const { game, featured = false, platform, preview, trailer } = Astro.props;
+const featuredTrailer = featured ? trailer : undefined;
+const overlayOnHero = Boolean(featuredTrailer && game.hero);
 const ui = messages[game.lang];
 const labels = brandLabels[game.lang];
 const titleId = `brand-title-${game.slug}`;
@@ -20,9 +25,12 @@ const linkId = `brand-link-${game.slug}`;
 ---
 
 <article class:list={['brand-game-card', featured && 'brand-game-featured']}>
-  {(game.hero || preview) && (
-    <div class="brand-game-media">
-      <MediaFrame lang={game.lang} media={game.hero} preview={preview} />
+  {(game.hero || preview || featuredTrailer) && (
+    <div class:list={['brand-game-media', overlayOnHero && 'brand-game-media-with-trailer']}>
+      {(game.hero || !featuredTrailer) && <MediaFrame lang={game.lang} media={game.hero} preview={preview} />}
+      {featuredTrailer && (
+        <TrailerPlayer lang={game.lang} trailer={featuredTrailer} variant="overlay" externalPreview={overlayOnHero} />
+      )}
     </div>
   )}
   <div class="brand-game-details">

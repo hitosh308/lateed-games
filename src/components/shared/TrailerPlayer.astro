@@ -7,9 +7,11 @@ interface Props {
   trailer?: Trailer;
   variant?: 'card' | 'overlay';
   previewImage?: TrailerPoster;
+  externalPreview?: boolean;
 }
 
-const { lang, trailer, variant = 'card', previewImage = trailer?.poster } = Astro.props;
+const { lang, trailer, variant = 'card', previewImage = trailer?.poster, externalPreview = false } = Astro.props;
+const useExternalPreview = variant === 'overlay' && externalPreview;
 const labels = lang === 'ja' ? {
   title: 'コンセプトトレーラー',
   play: 'トレーラーを見る',
@@ -31,11 +33,13 @@ const seconds = trailer?.durationSeconds ?? 0;
 const duration = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 ---
 
-{trailer && previewImage && (
+{trailer && (useExternalPreview || previewImage) && (
   <div class:list={['trailer-player', variant === 'overlay' && 'trailer-overlay']} data-trailer-player>
     <button type="button" class="trailer-trigger" data-trailer-open aria-haspopup="dialog"
       aria-label={`${labels.play} · ${duration}`} hidden>
-      <img src={previewImage.path} width={previewImage.width} height={previewImage.height} alt="" decoding="async" />
+      {!useExternalPreview && previewImage && (
+        <img src={previewImage.path} width={previewImage.width} height={previewImage.height} alt="" decoding="async" />
+      )}
       <span class="trailer-play" aria-hidden="true"></span>
       <span class="trailer-label">
         <span>{variant === 'overlay' ? labels.play : labels.title}</span>

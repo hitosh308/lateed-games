@@ -2,6 +2,7 @@
 import type { GetStaticPaths } from 'astro';
 import GameCard from '../../components/brand/GameCard.astro';
 import { brandLabels } from '../../components/brand/labels';
+import { getGameTrailer } from '../../components/game/trailers';
 import LinkButton from '../../components/shared/LinkButton.astro';
 import MediaFrame from '../../components/shared/MediaFrame.astro';
 import Section from '../../components/shared/Section.astro';
@@ -20,6 +21,7 @@ const ui = messages[lang];
 const settings = getSettings(lang, content);
 const games = getGames(lang, content);
 const featured = games.find((game) => game.slug === settings.featuredGameSlug) ?? games[0];
+const trailer = featured && getGameTrailer(featured.slug, lang, content);
 const latest = getLatestPosts(lang, content);
 const preview = content.options.mode === 'preview';
 const media = getMedia('brand-logo-ivory', lang, content);
@@ -44,7 +46,7 @@ const labels = brandLabels[lang];
     </div>
     <Section class="brand-highlight">
       {featured
-        ? <GameCard game={featured} featured preview={preview} />
+        ? <GameCard game={featured} featured preview={preview} trailer={trailer} />
         : <div class="brand-highlight-empty"><h2>{ui.games}</h2><p>{ui.noGames}</p></div>}
     </Section>
     <Section class="brand-updates">
