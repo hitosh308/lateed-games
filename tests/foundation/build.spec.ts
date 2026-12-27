@@ -1,9 +1,10 @@
 import { expect, test } from '@playwright/test';
 import { execFile } from 'node:child_process';
-import { access, cp, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { access, cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { linkFixturePackages } from '../fixtures/isolated-modules.ts';
 
 const exec = promisify(execFile);
 const root = process.cwd();
@@ -21,7 +22,7 @@ test('W7-D01/D02/D05/D09 builds an article and its untranslated route, and refus
     await Promise.all([
       ...['src', 'public', 'package.json', 'astro.config.mjs', 'tsconfig.json'].map((path) =>
         cp(join(root, path), join(temp, path), { recursive: true })),
-      symlink(join(root, 'node_modules'), join(temp, 'node_modules'), 'dir'),
+      linkFixturePackages(root, temp),
     ]);
     const posts = join(temp, 'src/content/posts/en');
     await mkdir(posts, { recursive: true });

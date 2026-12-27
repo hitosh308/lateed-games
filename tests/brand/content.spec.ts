@@ -1,12 +1,13 @@
 import { expect, test } from '@playwright/test';
 import { execFile } from 'node:child_process';
-import { cp, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import sharp from 'sharp';
 import { languages, messages } from '../../src/i18n/index.ts';
 import { fixtureInput, gamePair, postFile } from '../fixtures/foundation.ts';
+import { linkFixturePackages } from '../fixtures/isolated-modules.ts';
 
 const exec = promisify(execFile);
 const root = process.cwd();
@@ -79,7 +80,7 @@ test('isolated builds render empty and populated brand pages in both languages',
     await Promise.all([
       ...['src', 'public', 'package.json', 'astro.config.mjs', 'tsconfig.json'].map((path) =>
         cp(join(root, path), join(project, path), { recursive: true })),
-      symlink(join(root, 'node_modules'), join(project, 'node_modules'), 'dir'),
+      linkFixturePackages(root, project),
     ]);
     await Promise.all(['games', 'posts', 'media'].map((folder) =>
       rm(join(project, folder === 'media' ? 'public' : 'src/content', folder), { recursive: true, force: true })
