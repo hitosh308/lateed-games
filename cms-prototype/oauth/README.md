@@ -8,7 +8,11 @@ php cms-prototype/oauth/broker.test.php
 
 state の期限・単回消費・セッションへのひも付け、開始リクエストのオリジン、固定のコールバックと S256、scope、ユーザー ID、リポジトリ権限、Decap メッセージ形式を確認する。PHP の HTTP 実行環境、GitHub の実応答、ブラウザーと GitHub をまたぐポップアップの挙動は実環境で確認する。
 
-## 後続の実環境検証に使う設定
+## 単一オーナーの検証に使う設定
+
+承認済みの B 案では `auth_mode: github_app_owner` と `owner_id`、`installation_id`、`repository_id` の数値 ID を使う。設定例、App 登録、非公開領域への配置、実機受入は [WEB-003B-02A オーナー手順](../../docs/cms-prototype/WEB-003B-02A-owner.md) を参照。
+
+## 別の編集者を使う比較用設定
 
 所有者の承認を受けた検証環境で、`auth.php` と `callback.php` を `/cms-oauth/` に配置し、読み込み先の `http.php` と `broker.php` への直接 HTTP アクセスを禁止する。テストファイルは配備対象外。PHP 8.2 以上、セッションと cURL が必要。以下は設定のキーを示すダミー JSON。実値は Web 公開ディレクトリ外の所有者専用 0600 ファイルに保存し、絶対パスを PHP 実行環境の `CMS_OAUTH_CONFIG` に設定する。
 

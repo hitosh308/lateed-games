@@ -9,7 +9,7 @@ use RuntimeException;
 const AUTHORIZE = 'https://github.com/login/oauth/authorize';
 const TOKEN = 'https://github.com/login/oauth/access_token';
 const API = 'https://api.github.com';
-// Decap's popup sends this value in both modes. Only OAuth Apps request it from GitHub.
+// Decap's popup sends this value in all modes. Only OAuth Apps request it from GitHub.
 const SCOPE = 'public_repo';
 const APP_TOKEN_MAX_TTL = 28800;
 const STATE_TTL = 300;
@@ -25,13 +25,10 @@ function config(array $input): array
 {
     $origin = $input['origin'] ?? '';
     $repo = $input['repository'] ?? '';
-    $ids = $input['editor_ids'] ?? [];
     if (
         !is_string($origin) || !preg_match('/\Ahttps:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)+\z/D', $origin)
         || !is_string($repo) || !preg_match('/\A[A-Za-z0-9-]+\/[A-Za-z0-9_.-]+\z/D', $repo)
         || in_array(basename($repo), ['.', '..'], true)
-        || !is_array($ids) || $ids === []
-        || array_filter($ids, fn ($id) => !is_int($id) || $id < 1) !== []
     ) {
         throw new OAuthRejected('Invalid OAuth configuration.');
     }
@@ -42,10 +39,23 @@ function config(array $input): array
     }
 
     $mode = $input['auth_mode'] ?? 'oauth_app';
-    if (!in_array($mode, ['oauth_app', 'github_app'], true)) {
+    if (!in_array($mode, ['oauth_app', 'github_app', 'github_app_owner'], true)) {
         throw new OAuthRejected('Invalid authentication mode.');
     }
-    if ($mode === 'github_app') {
+    if ($mode === 'github_app_owner') {
+        if (!is_int($input['owner_id'] ?? null) || $input['owner_id'] < 1 || array_key_exists('editor_ids', $input)) {
+            throw new OAuthRejected('Owner mode requires one numeric owner ID.');
+        }
+    } else {
+        $ids = $input['editor_ids'] ?? [];
+        if (
+            array_key_exists('owner_id', $input) || !is_array($ids) || $ids === []
+            || array_filter($ids, fn ($id) => !is_int($id) || $id < 1) !== []
+        ) {
+            throw new OAuthRejected('Invalid editor allowlist.');
+        }
+    }
+    if ($mode !== 'oauth_app') {
         foreach (['installation_id', 'repository_id'] as $key) {
             if (!is_int($input[$key] ?? null) || $input[$key] < 1) {
                 throw new OAuthRejected('GitHub App requires installation and repository IDs.');
@@ -118,7 +128,8 @@ function exchange(array $config, array $query, string $verifier, callable $githu
         'redirect_uri' => $config['redirect_uri'],
     ], null);
 
-    $appMode = $config['auth_mode'] === 'github_app';
+    $appMode = $config['auth_mode'] !== 'oauth_app';
+    $ownerMode = $config['auth_mode'] === 'github_app_owner';
     $token = $result['access_token'] ?? null;
     $type = $result['token_type'] ?? null;
     if (
@@ -137,8 +148,11 @@ function exchange(array $config, array $query, string $verifier, callable $githu
     }
 
     $user = $github(API . '/user', null, $token);
-    if (!in_array($user['id'] ?? null, $config['editor_ids'], true)) {
-        throw new OAuthRejected('GitHub user is outside the editor allowlist.');
+    $allowed = $ownerMode
+        ? isOwner($user, $config['owner_id'])
+        : in_array($user['id'] ?? null, $config['editor_ids'], true);
+    if (!$allowed) {
+        throw new OAuthRejected('GitHub user is unauthorized.');
     }
 
     if ($appMode) {
@@ -153,24 +167,37 @@ function exchange(array $config, array $query, string $verifier, callable $githu
         || ($appMode && ($repo['id'] ?? null) !== $config['repository_id'])
         || ($repo['private'] ?? true) !== false
         || ($permissions['push'] ?? false) !== true
-        || ($permissions['maintain'] ?? true) !== false
-        || ($permissions['admin'] ?? true) !== false
     ) {
-        throw new OAuthRejected('Editor must have write access to the configured public repository.');
+        throw new OAuthRejected('GitHub user must have write access to the configured public repository.');
+    }
+    if ($ownerMode) {
+        if (!isOwner($repo['owner'] ?? null, $config['owner_id'])) {
+            throw new OAuthRejected('The configured repository must belong to the owner.');
+        }
+    } elseif (($permissions['maintain'] ?? true) !== false || ($permissions['admin'] ?? true) !== false) {
+        throw new OAuthRejected('Editor must have non-administrative access.');
     }
 
     return $token;
 }
 
+function isOwner(mixed $account, int $ownerId): bool
+{
+    return is_array($account) && ($account['id'] ?? null) === $ownerId && ($account['type'] ?? null) === 'User';
+}
+
 function assertAppInstallation(array $config, string $token, callable $github): void
 {
     $installations = $github(API . '/user/installations?per_page=2', null, $token);
-    $installation = $installations['installations'][0] ?? [];
+    $items = $installations['installations'] ?? null;
+    $installation = $items[0] ?? [];
     $permissions = $installation['permissions'] ?? null;
     if (
         ($installations['total_count'] ?? null) !== 1
+        || !is_array($items) || count($items) !== 1
         || ($installation['id'] ?? null) !== $config['installation_id']
         || ($installation['repository_selection'] ?? null) !== 'selected'
+        || ($installation['suspended_at'] ?? null) !== null
         || !is_array($permissions) || count($permissions) !== 3
         || ($permissions['metadata'] ?? null) !== 'read'
         || ($permissions['contents'] ?? null) !== 'write'
@@ -178,11 +205,16 @@ function assertAppInstallation(array $config, string $token, callable $github): 
     ) {
         throw new OAuthRejected('Expected the configured repository-limited GitHub App installation.');
     }
+    if ($config['auth_mode'] === 'github_app_owner' && !isOwner($installation['account'] ?? null, $config['owner_id'])) {
+        throw new OAuthRejected('GitHub App must be installed on the owner account.');
+    }
 
     $repositories = $github(API . '/user/installations/' . $config['installation_id'] . '/repositories?per_page=2', null, $token);
+    $items = $repositories['repositories'] ?? null;
     if (
         ($repositories['total_count'] ?? null) !== 1
-        || ($repositories['repositories'][0]['id'] ?? null) !== $config['repository_id']
+        || !is_array($items) || count($items) !== 1
+        || ($items[0]['id'] ?? null) !== $config['repository_id']
     ) {
         throw new OAuthRejected('GitHub App user token must have access to the configured repository only.');
     }
