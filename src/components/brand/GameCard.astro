@@ -1,0 +1,34 @@
+---
+import { messages } from '../../i18n';
+import type { GameSummary } from '../../lib/content';
+import MediaFrame from '../shared/MediaFrame.astro';
+import StatusLabel from '../shared/StatusLabel.astro';
+
+interface Props {
+  game: GameSummary;
+  level: 2 | 3;
+  featured?: boolean;
+  preview: boolean;
+}
+
+const { game, level, featured = false, preview } = Astro.props;
+const ui = messages[game.lang];
+const Heading = `h${level}` as const;
+---
+
+<article class:list={['brand-game-card', featured && 'brand-game-featured']}>
+  {(game.hero || preview) && (
+    <div class="brand-game-media">
+      <MediaFrame lang={game.lang} media={game.hero} preview={preview} />
+    </div>
+  )}
+  <div class="brand-game-details">
+    <Heading><a href={game.detailPath}>{game.title}</a></Heading>
+    <p class="brand-record-meta">
+      <StatusLabel status={game.status} lang={game.lang} />
+      <span>{game.genre}</span>
+      {preview && <span>{game.publication === 'draft' ? ui.draft : ui.candidate}</span>}
+    </p>
+    <p>{game.summary}</p>
+  </div>
+</article>

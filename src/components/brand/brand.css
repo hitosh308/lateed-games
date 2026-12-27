@@ -1,0 +1,149 @@
+.brand-page {
+  --brand-panel: #f8f7f1;
+  --brand-media: #e7e8e0;
+  --brand-block-space: clamp(2rem, 6vw, 4.5rem);
+}
+
+.brand-home {
+  display: grid;
+  gap: var(--brand-block-space);
+}
+
+.brand-home .brand-hero {
+  display: grid;
+  align-items: center;
+  gap: clamp(1.5rem, 4vw, 3.5rem);
+  background: var(--brand-panel);
+  border: 1px solid var(--outline);
+  padding: clamp(1.25rem, 5vw, 3.5rem);
+}
+
+.brand-introduction h1 {
+  font-size: clamp(2.25rem, 5.5vw, 4.75rem);
+  letter-spacing: 0.025em;
+  line-height: 1.02;
+}
+
+.brand-introduction p {
+  max-inline-size: 55ch;
+  margin-block-start: 1.25rem;
+  font-size: clamp(1rem, 1.8vw, 1.2rem);
+  white-space: pre-line;
+}
+
+.brand-page .brand-logo img {
+  inline-size: 100%;
+  block-size: auto;
+  aspect-ratio: 1700 / 1050;
+  object-fit: contain;
+}
+
+.brand-page .media-placeholder {
+  padding: 1rem;
+  outline: 0;
+  background: var(--brand-media);
+  text-align: center;
+}
+
+.brand-page .brand-logo .media-placeholder {
+  aspect-ratio: 1700 / 1050;
+}
+
+.brand-page .brand-section {
+  padding-block-start: clamp(1rem, 3vw, 2rem);
+}
+
+.brand-page .brand-section > * + * {
+  margin-block-start: clamp(1rem, 2vw, 1.5rem);
+}
+
+.brand-page .brand-empty {
+  padding: clamp(1rem, 3vw, 1.5rem);
+  border: 1px solid var(--outline);
+  background: var(--brand-panel);
+  color: var(--muted);
+}
+
+.brand-catalog {
+  display: grid;
+  gap: clamp(1rem, 2.8vw, 2rem);
+}
+
+.brand-page .brand-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr));
+  gap: clamp(1rem, 3vw, 2rem);
+}
+
+.brand-page .brand-gallery > li {
+  display: grid;
+}
+
+.brand-page .brand-game-card {
+  display: grid;
+  align-content: start;
+  border: 1px solid var(--outline);
+  background: var(--brand-panel);
+}
+
+.brand-page .brand-game-media img {
+  inline-size: 100%;
+  block-size: auto;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  background: var(--brand-media);
+}
+
+.brand-page .brand-game-media figcaption {
+  padding: 0 1rem 0.5rem;
+}
+
+.brand-page .brand-game-media figcaption:empty,
+.brand-page .brand-logo figcaption:empty {
+  display: none;
+}
+
+.brand-page .brand-game-details {
+  align-self: center;
+  display: grid;
+  gap: 0.75rem;
+  padding: clamp(1rem, 3vw, 2rem);
+}
+
+.brand-page .brand-game-details :is(h2, h3) {
+  font-size: clamp(1.25rem, 2.5vw, 1.75rem);
+}
+
+.brand-page .brand-record-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.75rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.brand-page .brand-news li {
+  display: grid;
+  align-items: baseline;
+  gap: 0.25rem 1.5rem;
+  padding-block: 0.875rem;
+  border-block-end: 1px solid var(--outline);
+}
+
+.brand-page .brand-support {
+  padding: clamp(1rem, 3vw, 2rem);
+  border: 1px solid var(--outline);
+  background: var(--brand-panel);
+}
+
+@media (min-width: 768px) {
+  .brand-home .brand-hero:has(.brand-logo),
+  .brand-page .brand-game-featured:has(.brand-game-media) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .brand-page .brand-news li {
+    grid-template-columns: minmax(0, 16rem) minmax(0, 1fr);
+  }
+}
