@@ -1,32 +1,31 @@
 ---
 import type { GetStaticPaths } from 'astro';
+import { newsCopy } from '../../../components/news/copy';
+import NewsList from '../../../components/news/NewsList.astro';
+import Breadcrumbs from '../../../components/shared/Breadcrumbs.astro';
 import { languages, messages } from '../../../i18n';
 import SiteLayout from '../../../layouts/SiteLayout.astro';
-import { getPosts, loadSiteContent } from '../../../lib/content';
+import { getGames, getPosts, loadSiteContent } from '../../../lib/content';
+import { routePath } from '../../../lib/routing';
 import { makePageMeta } from '../../../lib/seo';
+import '../../../components/news/news.css';
 
 export const getStaticPaths = (() => languages.map((lang) => ({ params: { lang } }))) satisfies GetStaticPaths;
 const { lang } = Astro.params;
 const content = await loadSiteContent();
 const route = { kind: 'news', lang } as const;
-const news = getPosts(lang, content);
 const ui = messages[lang];
+const breadcrumbs = [{ label: ui.home, href: routePath(lang, 'home') }, { label: ui.news }];
 ---
 
 <SiteLayout lang={lang} route={route} content={content} meta={makePageMeta(route, content, content.options.mode)}>
-  <h1>{ui.news}</h1>
-  {news.length === 0 && <p>{ui.noNews}</p>}
-  <ul class="record-list">
-    {news.map((post) => (
-      <li>
-        <h2><a href={post.detailPath}>{post.title}</a></h2>
-        <p class="record-meta">
-          {post.date && <time datetime={post.date}>{post.date}</time>}
-          <span>{ui.postType[post.type]}</span>
-          {content.options.mode === 'preview' && <span>{post.publication === 'draft' ? ui.draft : ui.candidate}</span>}
-        </p>
-        <p>{post.excerpt}</p>
-      </li>
-    ))}
-  </ul>
+  <div class="news-page">
+    <Breadcrumbs lang={lang} items={breadcrumbs} />
+    <header class="news-heading">
+      <h1>{ui.news}</h1>
+      <p>{newsCopy[lang].intro}</p>
+    </header>
+    <NewsList lang={lang} posts={getPosts(lang, content)} games={getGames(lang, content)}
+      siteName={content.settings.siteName} preview={content.options.mode === 'preview'} />
+  </div>
 </SiteLayout>
