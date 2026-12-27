@@ -1,0 +1,40 @@
+---
+import { messages } from '../../i18n';
+import type { GameSummary } from '../../lib/content';
+import MediaFrame from '../shared/MediaFrame.astro';
+import StatusLabel from '../shared/StatusLabel.astro';
+import { brandLabels } from './labels';
+
+interface Props {
+  game: GameSummary;
+  featured?: boolean;
+  platform?: string;
+  preview: boolean;
+}
+
+const { game, featured = false, platform, preview } = Astro.props;
+const ui = messages[game.lang];
+const labels = brandLabels[game.lang];
+const titleId = `brand-title-${game.slug}`;
+const linkId = `brand-link-${game.slug}`;
+---
+
+<article class:list={['brand-game-card', featured && 'brand-game-featured']}>
+  {(game.hero || preview) && (
+    <div class="brand-game-media">
+      <MediaFrame lang={game.lang} media={game.hero} preview={preview} />
+    </div>
+  )}
+  <div class="brand-game-details">
+    <p class="brand-record-meta">
+      <StatusLabel status={game.status} lang={game.lang} />
+      {preview && <span>{game.publication === 'draft' ? ui.draft : ui.candidate}</span>}
+    </p>
+    <h2 id={titleId}>{game.title}</h2>
+    <p>{game.summary}</p>
+    {!featured && <p class="brand-record-meta"><span>{game.genre}</span>{platform && <span>{platform}</span>}</p>}
+    <a class="link-button brand-arrow" href={game.detailPath} aria-labelledby={`${linkId} ${titleId}`}>
+      <span id={linkId}>{featured ? labels.gameDetails : labels.viewGame}</span>
+    </a>
+  </div>
+</article>
