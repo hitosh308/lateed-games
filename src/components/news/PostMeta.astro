@@ -1,0 +1,36 @@
+---
+import { messages, type Language } from '../../i18n';
+import type { PostSummary } from '../../lib/content/views';
+import { newsCopy } from './copy';
+
+interface Props {
+  lang: Language;
+  post: PostSummary;
+  preview: boolean;
+  detail?: boolean;
+  updatedDate?: string;
+}
+
+const { lang, post, preview, detail = false, updatedDate } = Astro.props;
+const ui = messages[lang];
+const copy = newsCopy[lang];
+const dateFormat = new Intl.DateTimeFormat(lang, {
+  year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC',
+});
+---
+
+<p class="news-meta">
+  <span class="news-category">{ui.postType[post.type]}</span>
+  {post.date && (
+    <span>
+      {detail && <span>{copy.published} </span>}
+      <time datetime={post.date}>{dateFormat.format(new Date(post.date))}</time>
+    </span>
+  )}
+  {updatedDate && (
+    <span>
+      {copy.updated} <time datetime={updatedDate}>{dateFormat.format(new Date(updatedDate))}</time>
+    </span>
+  )}
+  {preview && <span class="news-publication">{post.publication === 'draft' ? ui.draft : ui.candidate}</span>}
+</p>

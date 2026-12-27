@@ -1,0 +1,78 @@
+---
+import { messages, type Language } from '../../i18n';
+import type { PostSummary } from '../../lib/content/views';
+import MediaFrame from '../shared/MediaFrame.astro';
+import { newsCopy } from './copy';
+import PostMeta from './PostMeta.astro';
+
+interface Props {
+  lang: Language;
+  posts: readonly PostSummary[];
+  preview: boolean;
+}
+
+const { lang, posts, preview } = Astro.props;
+const ui = messages[lang];
+const copy = newsCopy[lang];
+const filters = [
+  { value: 'all', label: copy.all },
+  ...Object.entries(ui.postType).map(([value, label]) => ({ value, label })),
+];
+---
+
+<div class="news-list" data-news-list>
+  <fieldset class="news-filters" data-news-filters hidden>
+    <legend class="news-visually-hidden">{copy.filterLabel}</legend>
+    {filters.map(({ value, label }) => (
+      <label class="news-filter">
+        <input class="news-visually-hidden" type="radio" name="news-category"
+          value={value} checked={value === 'all'} aria-controls="news-results" />
+        <span>{label}</span>
+      </label>
+    ))}
+  </fieldset>
+
+  <div id="news-results">
+    {posts.length ? (
+      <ul class="news-items" role="list" data-news-items>
+        {posts.map((post) => (
+          <li class:list={['news-item', post.image && 'news-item-with-image']} data-news-type={post.type}>
+            <div class="news-item-copy">
+              <PostMeta lang={lang} post={post} preview={preview} />
+              <h2><a href={post.detailPath}>{post.title}</a></h2>
+              <p>{post.excerpt}</p>
+            </div>
+            {post.image && <MediaFrame lang={lang} media={post.image} />}
+          </li>
+        ))}
+      </ul>
+    ) : <p class="news-empty">{ui.noNews}</p>}
+    <p class="news-empty" role="status" data-news-empty={copy.noCategoryPosts}></p>
+  </div>
+</div>
+
+<script>
+  const news = document.querySelector('[data-news-list]');
+  const filters = news?.querySelector<HTMLFieldSetElement>('[data-news-filters]');
+  const empty = news?.querySelector<HTMLElement>('[data-news-empty]');
+  const list = news?.querySelector<HTMLElement>('[data-news-items]');
+
+  if (filters && empty && list) {
+    const posts = list.querySelectorAll<HTMLElement>('[data-news-type]');
+    const applyFilter = () => {
+      const active = filters.querySelector<HTMLInputElement>('input:checked')?.value ?? 'all';
+      let hasMatches = false;
+      for (const post of posts) {
+        post.hidden = active !== 'all' && post.dataset.newsType !== active;
+        if (!post.hidden) hasMatches = true;
+      }
+      list.hidden = !hasMatches;
+      empty.textContent = hasMatches ? '' : empty.dataset.newsEmpty ?? '';
+    };
+
+    filters.addEventListener('change', applyFilter);
+    window.addEventListener('pageshow', applyFilter);
+    applyFilter();
+    filters.hidden = false;
+  }
+</script>
