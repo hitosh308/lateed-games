@@ -1,0 +1,10 @@
+---
+import LanguageLinks from '../components/LanguageLinks.astro';
+import { messages } from '../i18n';
+import SiteLayout from '../layouts/SiteLayout.astro';
+---
+
+<SiteLayout lang="ja" title={messages.ja.notFound}>
+  <p lang="en">{messages.en.notFound}</p>
+  <LanguageLinks />
+</SiteLayout>

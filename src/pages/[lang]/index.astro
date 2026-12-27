@@ -1,0 +1,27 @@
+---
+import type { GetStaticPaths } from 'astro';
+import { gamePath, getGames } from '../../content/games';
+import { alternateLanguage, languages, messages } from '../../i18n';
+import SiteLayout from '../../layouts/SiteLayout.astro';
+
+export const getStaticPaths = (async () => Promise.all(
+  languages.map(async (lang) => ({
+    params: { lang },
+    props: { games: await getGames(lang) },
+  })),
+)) satisfies GetStaticPaths;
+
+const { lang } = Astro.params;
+const { games } = Astro.props;
+---
+
+<SiteLayout lang={lang} title="LATEED GAMES" alternatePath={`/${alternateLanguage[lang]}/`}>
+  <section class="space-y-3">
+    <h2 class="text-xl font-semibold">{messages[lang].games}</h2>
+    <ul class="list-disc space-y-2 pl-5">
+      {games.map(({ entry, slug }) => (
+        <li><a href={gamePath(lang, slug)} class="underline">{entry.data.title}</a></li>
+      ))}
+    </ul>
+  </section>
+</SiteLayout>
