@@ -1,0 +1,31 @@
+backend:
+  name: github
+  repo: hitosh308/lateed-games
+  branch: main
+  base_url: https://lateed-games.com/cms-oauth
+  auth_endpoint: auth.php
+  site_domain: lateed-games.com
+  auth_scope: public_repo
+  open_authoring: false
+  use_graphql: false
+
+locale: ja
+site_url: https://lateed-games.com/
+display_url: https://lateed-games.com/
+publish_mode: editorial_workflow
+media_folder: cms-production/media
+
+# Decap 3.20.0 requires a collection. Keep this fixed internal entry until WEB-007A.
+collections:
+  - name: cms-status
+    label: CMS の利用状況
+    create: false
+    delete: false
+    publish: false
+    editor: { preview: false }
+    files:
+      - name: setup
+        label: 編集機能の有効化
+        file: cms-production/status.md
+        fields:
+          - { label: タイトル, name: title, widget: hidden }

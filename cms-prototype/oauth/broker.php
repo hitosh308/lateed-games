@@ -220,7 +220,7 @@ function assertAppInstallation(array $config, string $token, callable $github): 
     }
 }
 
-function popup(string $origin, ?string $token, string $nonce): string
+function popup(string $origin, ?string $token, string $nonce, string $title = 'GitHub 認証 | CMS 技術試作'): string
 {
     $handshake = 'authorizing:github';
     $message = $token === null
@@ -230,12 +230,13 @@ function popup(string $origin, ?string $token, string $nonce): string
     $jsOrigin = $encode($origin);
     $jsHandshake = $encode($handshake);
     $jsMessage = $encode($message);
+    $htmlTitle = htmlspecialchars($title, ENT_QUOTES, 'UTF-8');
 
     return <<<HTML
     <!doctype html>
     <html lang="ja">
     <meta charset="utf-8">
-    <title>GitHub 認証 | CMS 技術試作</title>
+    <title>$htmlTitle</title>
     <p>CMS 管理画面に戻って認証結果を確認してください。</p>
     <script nonce="$nonce">
       (() => {

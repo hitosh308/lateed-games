@@ -38,7 +38,7 @@ try {
   }
   await copy(join(source, 'decap-LICENSE.txt'), join(vendor, 'decap-LICENSE.txt'));
   await copy(join(source, 'admin.htaccess'), join(admin, '.htaccess'));
-  const prototypeConfig = await readFile(join(root, 'public/admin/config.yml'), 'utf8');
+  const prototypeConfig = await readFile(join(root, 'cms-prototype/admin/config.yml'), 'utf8');
   const workflowStart = prototypeConfig.indexOf('\npublish_mode: editorial_workflow\n');
   if (workflowStart < 0) throw new Error('Missing Decap workflow and fixture collections.');
   await writeFile(join(staging, 'templates/collections.yml'), prototypeConfig.slice(workflowStart + 1));
