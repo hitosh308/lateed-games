@@ -201,6 +201,21 @@
   font-size: 0.75rem;
 }
 
+.brand-game-media-with-trailer {
+  position: relative;
+}
+
+.brand-game-media-with-trailer .trailer-trigger {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  background: transparent;
+}
+
+.brand-game-media-with-trailer .trailer-trigger:focus-visible {
+  outline-offset: -3px;
+}
+
 .brand-page .brand-game-details {
   align-self: center;
   display: grid;
