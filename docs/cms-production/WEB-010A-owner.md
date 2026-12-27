@@ -47,9 +47,36 @@ node cms-production/build-release.mjs --approved-sha "$CANDIDATE" "release-$CAND
 
 生成器は GitHub で取得した `main` の履歴と SHA が一致する **push** の成功 CI を照合し、指定コミットのスナップショットでビルドする。`site/` には `static/`、`SHA256SUMS`、`release.json` が生成される。`--with-cms` は初回や CMS 更新時に指定し、`cms.zip` も生成する。定常のサイト配備では省略する。転送先の資格情報はビルドに渡さない。
 
-## 4. CMS を初回配置する
+オーナーは承認した手元の成果物から、次の SHA-256 値を控える。承認コミットの完全 SHA と一緒に、転送先とは別の場所で記録を保持する。
 
-サーバーの既存 CMS を差し替える場合は、先に `admin/`、`cms-oauth/`、非公開 PHP を公開領域外に退避する。選定 SHA から前節で生成した `cms.zip` を手元で展開し、`source-sha.txt` が承認 SHA と一致することを確認する。
+```sh
+openssl dgst -sha256 -r "release-$CANDIDATE/site/release.json"
+# --with-cms を指定した場合
+openssl dgst -sha256 -r "release-$CANDIDATE/cms.zip"
+```
+
+## 4. CMS を初回配置・更新する
+
+配置に使う `cms.zip` を展開する直前に SHA-256 を計算し、手順 3 で承認した値と照合する。欠損・不一致・照合エラーがあれば展開や転送を中止する。`source-sha.txt` の比較は ZIP の SHA-256 が一致した後に行う。
+
+```sh
+(
+  set -eu
+  CANDIDATE=FULL_APPROVED_MAIN_SHA
+  APPROVED_CMS_SHA256=APPROVED_CMS_ZIP_SHA256
+  ZIP="release-$CANDIDATE/cms.zip"
+  checksum=$(openssl dgst -sha256 -r "$ZIP")
+  test "${checksum%% *}" = "$APPROVED_CMS_SHA256" || {
+    echo 'CMS ZIP SHA-256 mismatch' >&2
+    exit 1
+  }
+  mkdir "cms-$CANDIDATE"
+  unzip -q "$ZIP" -d "cms-$CANDIDATE"
+  test "$(cat "cms-$CANDIDATE/WEB-010A-CMS/source-sha.txt")" = "$CANDIDATE"
+)
+```
+
+照合と展開が成功したら、既存 CMS の `admin/`、`cms-oauth/`、非公開 PHP を公開領域外に退避し、表のとおり転送する。
 
 | パッケージ内 | さくら側の配置先 |
 | --- | --- |
@@ -65,34 +92,18 @@ node cms-production/build-release.mjs --approved-sha "$CANDIDATE" "release-$CAND
 
 ## 5. 静的サイトを手動で配備・切戻しする
 
-SFTP で `release-$CANDIDATE/site/` を `/home/ACCOUNT/lateed-games-releases/$CANDIDATE/` に転送する。前回配信の `site/` と SHA も保持する。初回に前回成果物が手元にない場合は、現在の配信ファイルとサーバー設定を公開領域外に退避する。SSH で `rsync` と `openssl` が使えることを先に確認する。下記の公開先を実パスで確認してから操作する。
+SFTP で `release-$CANDIDATE/site/` の中身を `/home/ACCOUNT/lateed-games-releases/$CANDIDATE/` の新しいディレクトリに転送する。前回配信の `site/` と承認時のハッシュ記録も保持する。初回に前回成果物が手元にない場合は、現在の配信ファイルとサーバー設定を公開領域外に退避する。
+
+レビュー済みのチェックアウトから `cms-production/deploy-static.sh` と `cms-production/verify-release.php` を、同じ非公開ディレクトリ `/home/ACCOUNT/lateed-games-tools/` に転送する。SSH で PHP CLI 8.2 以上と `rsync` が利用できることを確認する。転送完了後、配備が終わるまで同じ成果物への転送と編集を止める。
 
 ```sh
 CANDIDATE=FULL_APPROVED_MAIN_SHA
-SITE="$HOME/lateed-games-releases/$CANDIDATE"
-WEB="$HOME/www/lateed-games"
-cd "$SITE/static" || exit 1
-(
-  set -e
-  test "$(awk -F '"' '$2 == "sha" {print $4}' "$SITE/release.json")" = "$CANDIDATE"
-  manifest=$(openssl dgst -sha256 -r "$SITE/SHA256SUMS")
-  test "${manifest%% *}" = "$(awk -F '"' '$2 == "manifestSha256" {print $4}' "$SITE/release.json")"
-  test -s "$SITE/SHA256SUMS"
-  while IFS=' ' read -r expected path; do
-    actual=$(openssl dgst -sha256 -r "$path")
-    test "${actual%% *}" = "$expected"
-  done < "$SITE/SHA256SUMS"
-  test "$(cd "$WEB" && pwd -P)" = "$(cd "$HOME" && pwd -P)/www/lateed-games"
-  for dir in _astro ja en; do test ! -L "$WEB/$dir"; done
-  rsync -a --checksum --delay-updates --chmod=D755,F644 _astro/ "$WEB/_astro/"
-  for lang in ja en; do
-    rsync -a --checksum --delay-updates --delete-delay --chmod=D755,F644 "$lang/" "$WEB/$lang/"
-  done
-  rsync -a --checksum --delay-updates --chmod=F644 index.html 404.html "$WEB/"
-  rsync -a --checksum --delay-updates --chmod=F644 "$SITE/release.json" "$WEB/"
-)
+APPROVED_RELEASE_JSON_SHA256=APPROVED_RELEASE_JSON_SHA256_FROM_STEP_3
+sh "$HOME/lateed-games-tools/deploy-static.sh" "$CANDIDATE" "$APPROVED_RELEASE_JSON_SHA256"
 ```
+
+配備スクリプトは公開先の更新前に、承認済みの `release.json` のハッシュとコミット SHA、`SHA256SUMS` のハッシュ、静的ツリー全体を照合する。台帳にないファイルやディレクトリ、欠損、改変、重複した台帳項目、不正なパスや拡張子、シンボリックリンクや特殊ファイルを検出すると、`rsync` を開始せず終了する。失敗時はステージング先を非公開領域内に退避し、新しい `$CANDIDATE` ディレクトリに承認済み成果物を再転送して同じ承認値で照合し直す。
 
 `release.json` は配信 SHA、対応 CI、ファイル台帳の SHA-256 を示す。差し替え後に `/release.json?check=承認SHA`、日英トップ、日英ゲームページを取得して手元の成果物と照合し、存在しない URL が HTTP 404 になることも確認する。404 の応答設定が必要な場合は `ErrorDocument 404 /404.html` を既存のルート設定に追加する。作業時は `admin/`、`cms-oauth/`、ルートの `.htaccess`、他サイトの領域を静的配備の対象から外す。過去の HTML が参照するハッシュ付きアセットは切戻し用に保持する。
 
-各ディレクトリを順に配備するため、転送が中断したときは部分配備として扱う。直前に配信を確認した SHA を `CANDIDATE` に指定し、同じ転送・照合を実施する。初回の切戻しでは、退避した配信ファイルと設定を復元する。停止中の新規配備、切戻し、再照合の判断はオーナーが行う。 [受入手順](WEB-010A-acceptance.md)
+各ディレクトリを順に配備するため、転送が中断したときは部分配備として扱う。直前に配信を確認した SHA と、その `release.json` の承認済み SHA-256 を指定し、同じ転送・照合を実施する。初回の切戻しでは、退避した配信ファイルと設定を復元する。停止中の新規配備、切戻し、再照合の判断はオーナーが行う。 [受入手順](WEB-010A-acceptance.md)

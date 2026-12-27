@@ -7,7 +7,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const repository = 'hitosh308/lateed-games';
 const origin = 'https://github.com/' + repository + '.git';
-const staticRoots = ['index.html', '404.html', '_astro', 'ja', 'en'];
+const staticRootFiles = ['index.html', '404.html'];
+const staticRootDirectories = ['_astro', 'ja', 'en'];
 const asset = /\.(?:html|css|js|mjs|json|txt|xml|svg|ico|png|jpe?g|webp|avif|gif|woff2?)$/i;
 
 function run(command, args, cwd) {
@@ -28,7 +29,9 @@ async function listStaticFiles(directory, prefix = '') {
       throw new Error('Unexpected static path: ' + path);
     }
     if (entry.isDirectory()) {
-      files.push(...await listStaticFiles(join(directory, entry.name), path + '/'));
+      const children = await listStaticFiles(join(directory, entry.name), path + '/');
+      if (!children.length) throw new Error('Empty static directory: ' + path);
+      files.push(...children);
     } else if (entry.isFile() && asset.test(entry.name)) {
       files.push(path);
     } else {
@@ -41,11 +44,19 @@ async function listStaticFiles(directory, prefix = '') {
 export async function stageStatic(dist, destination, sha, run) {
   const housekeeping = join(dist, '.gitkeep');
   const roots = (await readdir(dist)).filter(name => name !== '.gitkeep').sort();
-  if (roots.join(',') !== [...staticRoots].sort().join(',')) {
+  if (roots.join(',') !== [...staticRootFiles, ...staticRootDirectories].sort().join(',')) {
     throw new Error('Unexpected Astro build roots: ' + roots.join(', '));
   }
 
   const files = (await listStaticFiles(dist)).sort();
+  for (const file of staticRootFiles) {
+    if (!files.includes(file)) throw new Error('Missing static file: ' + file);
+  }
+  for (const directory of staticRootDirectories) {
+    if (!files.some(file => file.startsWith(directory + '/'))) {
+      throw new Error('Missing static directory: ' + directory);
+    }
+  }
   const hashes = await Promise.all(files.map(async file =>
     createHash('sha256').update(await readFile(join(dist, file))).digest('hex') + '  ' + file
   ));
