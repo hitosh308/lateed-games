@@ -10,7 +10,7 @@ state の期限・単回消費・セッションへのひも付け、開始リ�
 
 ## 単一オーナーの検証に使う設定
 
-承認済みの B 案では `auth_mode: github_app_owner` と `owner_id`、`installation_id`、`repository_id` の数値 ID を使う。設定例、App 登録、非公開領域への配置、実機受入は [WEB-003B-02A オーナー手順](../../docs/cms-prototype/WEB-003B-02A-owner.md) を参照。
+承認済みの B 案では `auth_mode: github_app_owner` と `owner_id`、`installation_id`、`repository_id` の数値 ID を使う。設定例、App 登録、非公開領域への配置、実機受入は [WEB-003B-02B オーナー手順](../../docs/cms-prototype/WEB-003B-02B-owner.md) を参照。
 
 ## 別の編集者を使う比較用設定
 

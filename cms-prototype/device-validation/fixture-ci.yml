@@ -1,0 +1,19 @@
+name: CMS acceptance
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  fixture-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: |
+          test "$(cat fixture-check.txt)" = pass
+          test -s cms-prototype/content/articles/ja/sample.md
+          test -s cms-prototype/content/articles/en/sample.md
