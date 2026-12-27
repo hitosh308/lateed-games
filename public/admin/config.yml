@@ -1,0 +1,44 @@
+backend:
+  name: proxy
+  proxy_url: /api/v1
+  branch: main
+
+locale: ja
+site_url: https://lateed-games.com
+display_url: https://lateed-games.com
+publish_mode: editorial_workflow
+media_folder: public/admin/prototype-media
+public_folder: /admin/prototype-media
+
+i18n:
+  structure: multiple_folders
+  locales: [ja, en]
+  default_locale: ja
+
+collections:
+  - name: prototype-articles
+    label: 仮記事（Markdown）
+    folder: cms-prototype/content/articles
+    extension: md
+    format: frontmatter
+    create: true
+    slug: "{{slug}}"
+    i18n: true
+    editor: { preview: false }
+    fields:
+      - { label: タイトル, name: title, widget: string, i18n: true }
+      - { label: カバー画像, name: cover, widget: image, required: false, i18n: duplicate }
+      - { label: 本文, name: body, widget: markdown, i18n: true }
+
+  - name: prototype-records
+    label: 仮データ（JSON）
+    folder: cms-prototype/content/records
+    extension: json
+    format: json
+    create: true
+    slug: "{{slug}}"
+    i18n: true
+    editor: { preview: false }
+    fields:
+      - { label: タイトル, name: title, widget: string, i18n: true }
+      - { label: 概要, name: summary, widget: text, i18n: true }
