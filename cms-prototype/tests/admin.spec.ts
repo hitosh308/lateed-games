@@ -1,4 +1,6 @@
 import { execFileSync, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -55,6 +57,31 @@ async function capture(page: Page, filename: string) {
   const output = process.env.CMS_PROTOTYPE_CAPTURE_DIR;
   if (output) await page.screenshot({ path: join(resolve(output), filename), animations: 'disabled' });
 }
+
+test('loads the verified Decap browser bundle with patched trim', async ({ page, cms }) => {
+  const bundleResponse = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === '/admin/vendor/decap-cms.js'
+    && response.request().resourceType() === 'script'
+  );
+  await signIn(page, cms.url);
+  const bundle = await bundleResponse;
+  expect(bundle.ok()).toBe(true);
+  // Pin the reviewed bytes of the npm decap-cms@3.20.0 browser distribution.
+  expect(createHash('sha256').update(await bundle.body()).digest('hex'))
+    .toBe('4dee00f3b9dac859ad589cdfe7a821eb38e7f6dc8ffd0da7b21e6a0ef248b4d8');
+
+  const sourceMapPath = new URL('../node_modules/decap-cms/dist/decap-cms.js.map', import.meta.url);
+  const sourceMap = JSON.parse(await readFile(sourceMapPath, 'utf8')) as {
+    sources: string[];
+    sourcesContent: string[];
+  };
+  const trimSources = sourceMap.sources.filter((source) => source.endsWith('/node_modules/trim/index.js'));
+  expect(trimSources).toHaveLength(1);
+  const [trimSource] = trimSources;
+  expect(trimSource).toContain('/trim@0.0.3/');
+  const installedTrim = await readFile(new URL('../node_modules/trim/index.js', import.meta.url), 'utf8');
+  expect(sourceMap.sourcesContent[sourceMap.sources.indexOf(trimSource)]).toBe(installedTrim);
+});
 
 test('creates, updates, reviews, publishes and deletes a bilingual Markdown entry with an image', async ({ page, cms }) => {
   const main = git(cms.repo, 'rev-parse', 'main');
