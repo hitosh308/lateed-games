@@ -1,10 +1,11 @@
 import { execFile } from 'node:child_process';
-import { cp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import sharp from 'sharp';
 import type { Language } from '../../src/i18n/index.ts';
 import type { PostData } from '../../src/lib/content/schema.ts';
+import { linkFixturePackages } from '../fixtures/isolated-modules.ts';
 
 const exec = promisify(execFile);
 const root = process.cwd();
@@ -107,7 +108,7 @@ export async function buildNewsFixture(dir: string, populated: boolean) {
   await Promise.all([
     ...['src', 'public', 'package.json', 'astro.config.mjs', 'tsconfig.json'].map((path) =>
       cp(join(root, path), join(dir, path), { recursive: true })),
-    symlink(join(root, 'node_modules'), join(dir, 'node_modules'), 'dir'),
+    linkFixturePackages(root, dir),
   ]);
 
   await rm(join(dir, 'src/content/posts'), { force: true, recursive: true });
