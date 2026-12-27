@@ -1,0 +1,88 @@
+---
+import { messages, type Language } from '../../i18n';
+import type { GameSummary, PostSummary } from '../../lib/content/views';
+import { newsCopy } from './copy';
+import PostMeta from './PostMeta.astro';
+
+interface Props {
+  lang: Language;
+  posts: readonly PostSummary[];
+  games: readonly GameSummary[];
+  siteName: string;
+  preview: boolean;
+}
+
+const { lang, posts, games, siteName, preview } = Astro.props;
+const ui = messages[lang];
+const copy = newsCopy[lang];
+const gameTitles = new Map(games.map(({ slug, title }) => [slug, title]));
+const filters = [
+  { value: 'all', label: copy.all },
+  ...Object.entries(ui.postType).map(([value, label]) => ({ value, label })),
+];
+---
+
+<div class="news-list" data-news-list>
+  <fieldset class="news-filters" data-news-filters hidden>
+    <legend class="news-visually-hidden">{copy.filterLabel}</legend>
+    {filters.map(({ value, label }) => (
+      <label class="news-filter">
+        <input class="news-visually-hidden" type="radio" name="news-category"
+          value={value} checked={value === 'all'} aria-controls="news-results" />
+        <span>{label}</span>
+      </label>
+    ))}
+  </fieldset>
+
+  <div id="news-results">
+    {posts.length ? (
+      <ul class="news-items" role="list" data-news-items>
+        {posts.map((post) => (
+          <li class:list={['news-item', (post.image || preview) && 'news-item-with-thumbnail']} data-news-type={post.type}>
+            {post.image ? (
+              <figure class="news-thumbnail">
+                <img src={post.image.path} width={post.image.width} height={post.image.height}
+                  alt={post.image.alt} loading="lazy" decoding="async" />
+                {post.image.kind === 'concept' && <figcaption>{copy.conceptThumbnail}</figcaption>}
+              </figure>
+            ) : preview && <div class="news-thumbnail news-thumbnail-placeholder" aria-hidden="true">{siteName}</div>}
+            <div class="news-item-copy">
+              <PostMeta lang={lang} post={post} preview={preview}
+                gameTitle={post.gameRef ? gameTitles.get(post.gameRef) : undefined} />
+              <h2><a href={post.detailPath}>{post.title}</a></h2>
+              <p>{post.excerpt}</p>
+            </div>
+            <span class="news-item-arrow" aria-hidden="true">→</span>
+          </li>
+        ))}
+      </ul>
+    ) : <p class="news-empty">{ui.noNews}</p>}
+    <p class="news-empty" role="status" data-news-empty={copy.noCategoryPosts}></p>
+  </div>
+</div>
+
+<script>
+  const news = document.querySelector('[data-news-list]');
+  const filters = news?.querySelector<HTMLFieldSetElement>('[data-news-filters]');
+  const empty = news?.querySelector<HTMLElement>('[data-news-empty]');
+  const list = news?.querySelector<HTMLElement>('[data-news-items]');
+
+  if (filters && empty && list) {
+    const posts = list.querySelectorAll<HTMLElement>('[data-news-type]');
+    const applyFilter = () => {
+      const active = filters.querySelector<HTMLInputElement>('input:checked')?.value ?? 'all';
+      let hasMatches = false;
+      for (const post of posts) {
+        post.hidden = active !== 'all' && post.dataset.newsType !== active;
+        if (!post.hidden) hasMatches = true;
+      }
+      list.hidden = !hasMatches;
+      empty.textContent = hasMatches ? '' : empty.dataset.newsEmpty ?? '';
+    };
+
+    filters.addEventListener('change', applyFilter);
+    window.addEventListener('pageshow', applyFilter);
+    applyFilter();
+    filters.hidden = false;
+  }
+</script>

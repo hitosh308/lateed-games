@@ -1,12 +1,16 @@
 ---
 import type { GetStaticPaths } from 'astro';
+import { newsCopy } from '../../../components/news/copy';
+import PostMeta from '../../../components/news/PostMeta.astro';
 import Breadcrumbs from '../../../components/shared/Breadcrumbs.astro';
+import LinkButton from '../../../components/shared/LinkButton.astro';
 import MediaFrame from '../../../components/shared/MediaFrame.astro';
 import { languages, messages } from '../../../i18n';
 import SiteLayout from '../../../layouts/SiteLayout.astro';
-import { getPost, loadSiteContent } from '../../../lib/content';
+import { getGame, getPost, loadSiteContent } from '../../../lib/content';
 import { routePath } from '../../../lib/routing';
 import { makePageMeta } from '../../../lib/seo';
+import '../../../components/news/news.css';
 
 export const getStaticPaths = (async () => {
   const content = await loadSiteContent();
@@ -19,31 +23,62 @@ const { lang, slug } = Astro.params;
 const content = await loadSiteContent();
 const result = getPost(lang, slug, content);
 if (result.kind === 'missing') throw new Error(`Missing post view: ${lang}/${slug}`);
+
 const post = result.kind === 'published' ? result.post : undefined;
 const Content = post && (await post.renderedBody()).Content;
+const game = post?.gameRef && getGame(lang, post.gameRef, content);
 const route = { kind: 'post', lang, slug } as const;
 const ui = messages[lang];
+const copy = newsCopy[lang];
 const title = post?.title ?? ui.untranslated;
-const breadcrumbs = [{ label: ui.home, href: routePath(lang, 'home') }, { label: ui.news, href: routePath(lang, 'news') }, { label: title }];
+const newsPath = routePath(lang, 'news');
+const breadcrumbs = [
+  { label: ui.home, href: routePath(lang, 'home') },
+  { label: ui.news, href: newsPath },
+  { label: post ? ui.postType[post.type] : title },
+];
 ---
 
 <SiteLayout lang={lang} route={route} content={content} meta={makePageMeta(route, content, content.options.mode)}>
-  <Breadcrumbs lang={lang} items={breadcrumbs} />
-  <h1>{title}</h1>
-  {result.kind === 'untranslated' ? (
-    <ul class="link-list">
-      <li><a href={result.sourcePath} hreflang={result.sourceLang}>{ui.originalPost}</a></li>
-      <li><a href={routePath(lang, 'news')}>{ui.backToNews}</a></li>
-    </ul>
-  ) : post && Content && (
-    <Fragment>
-      <p class="record-meta">
-        {post.date && <time datetime={post.date}>{post.date}</time>}
-        <span>{ui.postType[post.type]}</span>
-        {content.options.mode === 'preview' && <span>{post.publication === 'draft' ? ui.draft : ui.candidate}</span>}
-      </p>
-      {post.image && <MediaFrame lang={lang} media={post.image} priority />}
-      <div class="prose-body"><Content /></div>
-    </Fragment>
-  )}
+  <div class="news-page news-detail">
+    <Breadcrumbs lang={lang} items={breadcrumbs} />
+    {result.kind === 'untranslated' ? (
+      <div class="news-untranslated">
+        <h1>{title}</h1>
+        <ul class="news-actions" role="list">
+          <li><a class="link-button" href={result.sourcePath} hreflang={result.sourceLang}>{ui.originalPost}</a></li>
+          <li><LinkButton href={newsPath} label={ui.backToNews} variant="secondary" /></li>
+        </ul>
+      </div>
+    ) : post && Content && (
+      <article class="news-article">
+        <header class="news-heading">
+          <PostMeta lang={lang} post={post} preview={content.options.mode === 'preview'} detail updatedDate={post.updatedDate} />
+          <h1>{title}</h1>
+          {game && <p class="news-article-game">{copy.relatedGame}{lang === 'ja' ? '：' : ': '}{game.title}</p>}
+        </header>
+        {post.image && <MediaFrame lang={lang} media={post.image} priority />}
+        <div class="news-body prose-body"><Content /></div>
+        {game && (
+          <a class="news-game-link link-button" href={game.detailPath}>
+            {copy.viewGame}<span aria-hidden="true">→</span>
+          </a>
+        )}
+        {post.related.length > 0 && (
+          <aside class="news-related" aria-labelledby="related-news-heading">
+            <h2 id="related-news-heading">{ui.relatedPosts}</h2>
+            <ul role="list">
+              {post.related.map((related) => (
+                <li>
+                  <PostMeta lang={lang} post={related} preview={content.options.mode === 'preview'} />
+                  <a href={related.detailPath}>{related.title}</a>
+                </li>
+              ))}
+            </ul>
+          </aside>
+        )}
+        <footer class="news-back"><LinkButton href={newsPath} label={ui.backToNews} variant="secondary" /></footer>
+      </article>
+    )}
+  </div>
 </SiteLayout>
