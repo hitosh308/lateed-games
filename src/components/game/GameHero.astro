@@ -1,0 +1,92 @@
+---
+import { messages } from '../../i18n';
+import type { GameDetail } from '../../lib/content/views';
+import MediaFrame from '../shared/MediaFrame.astro';
+import StatusLabel from '../shared/StatusLabel.astro';
+import GameActions from './GameActions.astro';
+
+interface Props {
+  game: GameDetail<unknown>;
+  preview: boolean;
+}
+
+const { game, preview } = Astro.props;
+const { lang, hero, releaseInfo } = game;
+const ui = messages[lang];
+const titleWithSubtitle = lang === 'ja' && game.theme === 'the-last-world'
+  ? /^(.+?)\s+(―\s*.+?\s*―)$/u.exec(game.title)
+  : null;
+---
+
+<section class="game-hero" aria-labelledby="game-title">
+  {(hero || preview) && (
+    <div class="game-hero-media">
+      <MediaFrame lang={lang} media={hero} preview={preview} priority />
+    </div>
+  )}
+  <div class="game-hero-body">
+    <div class="game-hero-copy">
+      <p class="record-meta">
+        <StatusLabel status={game.status} lang={lang} />
+        <span>{ui.platform[releaseInfo.platformLabelCode]}</span>
+        <span>{game.genre}</span>
+        {preview && <span>{game.publication === 'draft' ? ui.draft : ui.candidate}</span>}
+      </p>
+      <h1 class="detail-title" id="game-title">
+        {titleWithSubtitle
+          ? <Fragment>{titleWithSubtitle[1]}{' '}<span class="game-hero-subtitle">{titleWithSubtitle[2]}</span></Fragment>
+          : game.title}
+      </h1>
+      <p class="intro-copy">{game.summary}</p>
+    </div>
+    <GameActions game={game} />
+  </div>
+</section>
+
+<style>
+  .game-hero-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: clamp(18px, 4vw, 48px);
+    padding-block: clamp(12px, 2.5vw, 28px);
+  }
+
+  .game-hero-copy {
+    display: grid;
+    gap: clamp(12px, 2vw, 22px);
+    min-inline-size: 0;
+  }
+
+  .game-hero-copy .record-meta { gap: 4px 12px; }
+
+  .game-hero-subtitle {
+    display: block;
+    margin-block-start: 8px;
+    font-size: 0.52em;
+    letter-spacing: 0.02em;
+  }
+
+  .game-hero-media :global(img),
+  .game-hero-media :global(.media-placeholder) {
+    inline-size: 100%;
+    max-inline-size: none;
+    aspect-ratio: 16 / 9;
+    background: var(--game-panel, var(--surface));
+  }
+
+  .game-hero-media :global(img) { object-fit: contain; }
+
+  .game-hero-media :global(.media-placeholder) { outline-offset: -1px; }
+
+  @media (min-width: 768px) {
+    .game-hero-body {
+      grid-template-columns: minmax(0, 1fr) minmax(15rem, 26%);
+      align-items: end;
+    }
+
+    .game-hero-media :global(img),
+    .game-hero-media :global(.media-placeholder) { aspect-ratio: 80 / 31; }
+
+    .game-hero-media :global(figcaption) { text-align: end; }
+  }
+</style>

@@ -1,17 +1,58 @@
 [data-theme="the-last-world"] {
-  --surface: #182539;
+  --surface: #101a29;
   --foreground: #f1f0e9;
   --muted: #c1ced5;
-  --outline: #495b6b;
+  --outline: #54687b;
   --link: var(--tlw-accent);
   --focus: var(--tlw-accent);
   --button-bg: var(--tlw-accent);
-  --button-text: #182539;
+  --button-text: #101a29;
+  --game-panel: #172438;
+  --game-section-rule: #536d80;
+  --game-release-panel: #1b2d41;
+  --game-release-border: transparent;
+  container-type: inline-size;
   background: var(--surface);
   color: var(--foreground);
 }
 
+[data-theme="the-last-world"] > .page-content { padding-block-start: 12px; }
+
+[data-theme="the-last-world"] > .page-content > .breadcrumbs,
+[data-theme="the-last-world"] > .page-content > .game-detail { margin-block-start: 12px; }
+
+[data-theme="the-last-world"] .game-hero .game-hero-media img,
+[data-theme="the-last-world"] .game-hero .game-hero-media .media-placeholder {
+  inline-size: 100cqi;
+  margin-inline: calc((100% - 100cqi) / 2);
+}
+
 [data-theme="the-last-world"] .detail-title {
-  font-family: Georgia, "Noto Serif JP", serif;
-  letter-spacing: 0.025em;
+  font-weight: 450;
+  letter-spacing: 0.16em;
+}
+
+[data-theme="the-last-world"] .game-detail h2 { font-weight: 520; }
+
+[data-theme="the-last-world"] .game-detail .status-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  color: var(--tlw-accent);
+  border: 0;
+}
+
+[data-theme="the-last-world"] .game-detail .status-label::before {
+  content: "";
+  inline-size: 6px;
+  block-size: 6px;
+  flex: none;
+  background: currentColor;
+}
+
+[data-theme="the-last-world"] .game-detail .media-placeholder { background: var(--game-panel); }
+
+@media (max-width: 767px) {
+  [data-theme="the-last-world"] .detail-title { max-inline-size: 12ch; }
 }
