@@ -155,10 +155,14 @@ foreach ([
     'no installation' => [$installationPath => ['total_count' => 0, 'installations' => []]],
     'wrong installation' => [$installationPath => ['total_count' => 1, 'installations' => [['id' => 251] + $installation]]],
     'multiple installations' => [$installationPath => ['total_count' => 2, 'installations' => [$installation]]],
+    'inconsistent installation count' => [$installationPath => ['total_count' => 1, 'installations' => [$installation, $installation]]],
     'all repositories selected' => [$installationPath => ['total_count' => 1, 'installations' => [['repository_selection' => 'all'] + $installation]]],
+    'suspended installation' => [$installationPath => ['total_count' => 1, 'installations' => [['suspended_at' => '2026-01-01T00:00:00Z'] + $installation]]],
     'broader permissions' => [$installationPath => ['total_count' => 1, 'installations' => [['permissions' => ['issues' => 'write'] + $installation['permissions']] + $installation]]],
+    'insufficient permissions' => [$installationPath => ['total_count' => 1, 'installations' => [['permissions' => ['contents' => 'read'] + $installation['permissions']] + $installation]]],
     'repository outside installation' => [$repositoriesPath => ['total_count' => 1, 'repositories' => [['id' => 91]]]],
     'multiple installed repositories accessible to the user' => [$repositoriesPath => ['total_count' => 2, 'repositories' => [['id' => 90], ['id' => 91]]]],
+    'inconsistent repository count' => [$repositoriesPath => ['total_count' => 1, 'repositories' => [['id' => 90], ['id' => 91]]]],
 ] as $case => $endpoints) {
     $transport = mockGitHub($appResponse, ['id' => 42], $appRepo, $appVerifier, $endpoints + $appEndpoints);
     rejects(fn () => exchange($app, $callback, $appVerifier, $transport), "Accepted $case");
@@ -168,12 +172,53 @@ rejects(fn () => exchange($app, $callback, $appVerifier, $unknownEditor), 'Unkno
 $renamedTarget = mockGitHub($appResponse, ['id' => 42], ['id' => 91] + $appRepo, $appVerifier, $appEndpoints);
 rejects(fn () => exchange($app, $callback, $appVerifier, $renamedTarget), 'Different repository at the same name accepted');
 
-$success = popup($settings['origin'], $appResponse['access_token'], 'test-nonce');
+$ownerInput = ['auth_mode' => 'github_app_owner', 'owner_id' => 42] + array_diff_key($app, ['editor_ids' => true]);
+$ownerConfig = config($ownerInput);
+foreach (['owner_id', 'installation_id', 'repository_id'] as $key) {
+    rejects(fn () => config(array_diff_key($ownerInput, [$key => true])), "Missing $key accepted in owner mode");
+    rejects(fn () => config([$key => (string) $ownerInput[$key]] + $ownerInput), "String $key accepted in owner mode");
+}
+rejects(fn () => config(['owner_id' => 0] + $ownerInput), 'Nonpositive owner ID accepted');
+rejects(fn () => config(['editor_ids' => [42, 43]] + $ownerInput), 'Mixed owner and editor configuration accepted');
+rejects(fn () => config(['owner_id' => 42] + $app), 'Owner ID accepted by editor mode');
+$ownerSession = [];
+parse_str(parse_url(begin($ownerConfig, $ownerSession, 1000), PHP_URL_QUERY), $ownerQuery);
+check(!array_key_exists('scope', $ownerQuery), 'OAuth scope was sent in owner mode');
+$ownerVerifier = consumeState($ownerSession, $ownerQuery, 1001);
+$account = ['id' => 42, 'type' => 'User'];
+$ownerResponse = ['access_token' => 'ghu_mock_owner'] + $appResponse;
+$ownerInstallation = ['account' => $account, 'suspended_at' => null] + $installation;
+$ownerEndpoints = [$installationPath => ['total_count' => 1, 'installations' => [$ownerInstallation]]] + $appEndpoints;
+$ownerRepo = ['owner' => $account, 'permissions' => ['push' => true, 'admin' => true, 'maintain' => true]] + $appRepo;
+$ownerTransport = mockGitHub($ownerResponse, $account, $ownerRepo, $ownerVerifier, $ownerEndpoints);
+$ownerToken = exchange($ownerConfig, $callback, $ownerVerifier, $ownerTransport);
+check($ownerToken === $ownerResponse['access_token'], 'Repository owner denied');
+$scopedRepo = ['permissions' => ['push' => true, 'admin' => false, 'maintain' => false]] + $ownerRepo;
+$scopedTransport = mockGitHub($ownerResponse, $account, $scopedRepo, $ownerVerifier, $ownerEndpoints);
+check(exchange($ownerConfig, $callback, $ownerVerifier, $scopedTransport) === $ownerToken, 'Scoped repository owner denied');
+rejects(fn () => exchange($app, $callback, $ownerVerifier, $ownerTransport), 'Admin accepted by editor mode');
+
+foreach ([
+    'different user' => mockGitHub($ownerResponse, ['id' => 43] + $account, $ownerRepo, $ownerVerifier),
+    'string user ID' => mockGitHub($ownerResponse, ['id' => '42'] + $account, $ownerRepo, $ownerVerifier),
+    'non-human account' => mockGitHub($ownerResponse, ['type' => 'Bot'] + $account, $ownerRepo, $ownerVerifier),
+    'different repository owner' => mockGitHub($ownerResponse, $account, ['owner' => ['id' => 43] + $account] + $ownerRepo, $ownerVerifier, $ownerEndpoints),
+    'organization repository' => mockGitHub($ownerResponse, $account, ['owner' => ['type' => 'Organization'] + $account] + $ownerRepo, $ownerVerifier, $ownerEndpoints),
+    'missing push permission' => mockGitHub($ownerResponse, $account, ['permissions' => ['admin' => true]] + $ownerRepo, $ownerVerifier, $ownerEndpoints),
+    'foreign App installation' => mockGitHub($ownerResponse, $account, $ownerRepo, $ownerVerifier, [
+        $installationPath => ['total_count' => 1, 'installations' => [['account' => ['id' => 43] + $account] + $ownerInstallation]],
+    ] + $ownerEndpoints),
+    'missing installation account' => mockGitHub($ownerResponse, $account, $ownerRepo, $ownerVerifier, $appEndpoints),
+] as $case => $transport) {
+    rejects(fn () => exchange($ownerConfig, $callback, $ownerVerifier, $transport), "Owner mode accepted $case");
+}
+
+$success = popup($settings['origin'], $ownerToken, 'test-nonce');
 $error = popup($settings['origin'], null, 'test-nonce');
 check(str_contains($success, 'authorizing:github'), 'Missing Decap handshake');
 check(str_contains($success, 'authorization:github:success:'), 'Missing Decap success message');
 check(str_contains($error, 'authorization:github:error:'), 'Missing Decap error message');
 check(str_contains($success, 'event.source !== opener || event.origin !== origin || event.data !== handshake'), 'Missing popup guards');
-check(str_contains($success, $appResponse['access_token']), 'Missing App user token in success popup');
-check(!str_contains($error, $appResponse['access_token']) && !str_contains($success, 'mock-secret') && !str_contains($success, $appResponse['refresh_token']), 'Unexpected secret in popup');
-echo "OAuth App and GitHub App mock checks passed.\n";
+check(str_contains($success, $ownerToken), 'Missing App user token in success popup');
+check(!str_contains($error, $ownerToken) && !str_contains($success, 'mock-secret') && !str_contains($success, $appResponse['refresh_token']), 'Unexpected secret in popup');
+echo "OAuth App, GitHub App editor and owner mock checks passed.\n";
