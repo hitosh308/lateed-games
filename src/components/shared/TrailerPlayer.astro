@@ -1,0 +1,288 @@
+---
+import { languageNames, languages, type Language } from '../../i18n';
+import type { Trailer, TrailerPoster } from './trailer';
+
+interface Props {
+  lang: Language;
+  trailer?: Trailer;
+  variant?: 'card' | 'overlay';
+  previewImage?: TrailerPoster;
+}
+
+const { lang, trailer, variant = 'card', previewImage = trailer?.poster } = Astro.props;
+const labels = lang === 'ja' ? {
+  title: 'コンセプトトレーラー',
+  play: 'トレーラーを見る',
+  close: '閉じる',
+  concept: '開発イメージです。実際のゲーム画面とは異なります。',
+  description: '映像の内容を読む',
+  error: '動画を再生できませんでした。',
+  openFile: '動画ファイルを開く',
+} : {
+  title: 'Concept trailer',
+  play: 'Watch trailer',
+  close: 'Close',
+  concept: 'Development concept. This does not show actual gameplay.',
+  description: 'Read the video description',
+  error: 'The video could not be played.',
+  openFile: 'Open the video file',
+};
+const seconds = trailer?.durationSeconds ?? 0;
+const duration = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+---
+
+{trailer && previewImage && (
+  <div class:list={['trailer-player', variant === 'overlay' && 'trailer-overlay']} data-trailer-player>
+    <button type="button" class="trailer-trigger" data-trailer-open aria-haspopup="dialog"
+      aria-label={`${labels.play} · ${duration}`} hidden>
+      <img src={previewImage.path} width={previewImage.width} height={previewImage.height} alt="" decoding="async" />
+      <span class="trailer-play" aria-hidden="true"></span>
+      <span class="trailer-label">
+        <span>{variant === 'overlay' ? labels.play : labels.title}</span>
+        <time datetime={`PT${seconds}S`}>{duration}</time>
+      </span>
+    </button>
+    <noscript><a href={trailer.src}>{labels.openFile} ({duration})</a></noscript>
+    <p class="trailer-note">{labels.concept}</p>
+
+    <dialog class="trailer-dialog" aria-label={labels.title}>
+      <div class="trailer-dialog-heading">
+        <p>{labels.title}</p>
+        <form method="dialog">
+          <button type="submit" autofocus>{labels.close} <span aria-hidden="true">×</span></button>
+        </form>
+      </div>
+      <video controls playsinline preload="none" poster={trailer.poster.path} data-src={trailer.src} aria-label={labels.title}>
+        {languages.map((captionLang) => (
+          <track kind="subtitles" srclang={captionLang} label={languageNames[captionLang]}
+            data-src={trailer.captions[captionLang]}
+            default={lang === captionLang && trailer.burnedInCaptionLanguage !== lang} />
+        ))}
+      </video>
+      <div class="trailer-dialog-copy">
+        <p class="trailer-error" data-trailer-error role="status" hidden>
+          {labels.error} <a href={trailer.src}>{labels.openFile}</a>
+        </p>
+        <p>{labels.concept}</p>
+        {trailer.description && (
+          <details>
+            <summary>{labels.description}</summary>
+            <p>{trailer.description}</p>
+          </details>
+        )}
+      </div>
+    </dialog>
+  </div>
+)}
+
+<script>
+  for (const player of document.querySelectorAll('[data-trailer-player]')) {
+    const trigger = player.querySelector<HTMLButtonElement>('[data-trailer-open]');
+    const dialog = player.querySelector('dialog');
+    const video = player.querySelector('video');
+    const error = player.querySelector<HTMLElement>('[data-trailer-error]');
+    if (!trigger || !dialog || !video || !error || typeof dialog.showModal !== 'function') continue;
+    const src = video.dataset.src;
+    if (!src) continue;
+
+    trigger.addEventListener('click', () => {
+      if (dialog.open) return;
+      dialog.showModal();
+      error.hidden = true;
+
+      if (!video.hasAttribute('src')) {
+        video.src = src;
+        for (const track of video.querySelectorAll('track')) {
+          const trackSrc = track.dataset.src;
+          if (!trackSrc) continue;
+          track.src = trackSrc;
+          track.track.mode = track.default ? 'showing' : 'disabled';
+        }
+      } else if (video.error) {
+        video.load();
+      }
+      if (video.ended) video.currentTime = 0;
+
+      void video.play().catch((cause: unknown) => {
+        if (dialog.open && !(cause instanceof DOMException && cause.name === 'AbortError')) {
+          error.hidden = false;
+        }
+      });
+    });
+
+    video.addEventListener('error', () => { error.hidden = false; });
+    video.addEventListener('playing', () => { error.hidden = true; });
+    dialog.addEventListener('close', () => {
+      if (dialog.open) return;
+      video.pause();
+      trigger.focus({ preventScroll: true });
+    });
+
+    dialog.addEventListener('click', (event) => {
+      if (event.target === dialog) dialog.close();
+    });
+
+    trigger.hidden = false;
+  }
+</script>
+
+<style>
+  .trailer-player { min-inline-size: 0; }
+
+  .trailer-trigger {
+    position: relative;
+    display: block;
+    inline-size: 100%;
+    aspect-ratio: 16 / 9;
+    overflow: hidden;
+    isolation: isolate;
+    background: #101a29;
+    color: #fff;
+    text-align: start;
+    cursor: pointer;
+  }
+
+  .trailer-trigger[hidden] { display: none; }
+
+  .trailer-trigger::after {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    background: linear-gradient(transparent 42%, rgb(5 13 24 / 92%));
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 32%);
+  }
+
+  .trailer-trigger img {
+    position: absolute;
+    z-index: -2;
+    inset: 0;
+    inline-size: 100%;
+    block-size: 100%;
+    object-fit: cover;
+  }
+
+  .trailer-play {
+    position: absolute;
+    display: grid;
+    place-items: center;
+    inset: 50% auto auto 50%;
+    translate: -50% -50%;
+    inline-size: clamp(50px, 5vw, 64px);
+    aspect-ratio: 1;
+    border: 1px solid currentColor;
+    border-radius: 50%;
+    background: rgb(7 21 38 / 76%);
+  }
+
+  .trailer-play::before {
+    content: "";
+    inline-size: 16px;
+    block-size: 18px;
+    margin-inline-start: 2px;
+    background: currentColor;
+    clip-path: polygon(0 0, 100% 50%, 0 100%);
+  }
+
+  .trailer-trigger:hover .trailer-play { background: #101a29; }
+
+  .trailer-label {
+    position: absolute;
+    inset: auto 14px 10px;
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 0.875rem;
+    font-weight: 650;
+    line-height: 1.35;
+  }
+
+  .trailer-label time { font-variant-numeric: tabular-nums; }
+
+  .trailer-overlay .trailer-play { display: none; }
+
+  .trailer-overlay .trailer-label {
+    inset-inline-end: auto;
+    flex-wrap: wrap;
+    justify-content: start;
+    max-inline-size: calc(100% - 28px);
+    padding: 10px 14px;
+    border: 1px solid rgb(255 255 255 / 32%);
+    border-radius: 24px;
+    background: #101a29;
+  }
+
+  .trailer-overlay .trailer-label::before {
+    content: "";
+    inline-size: 9px;
+    block-size: 10px;
+    background: #81d4e5;
+    clip-path: polygon(0 0, 100% 50%, 0 100%);
+  }
+
+  .trailer-note {
+    margin-block-start: 6px;
+    color: var(--muted);
+    font-size: 0.8rem;
+  }
+
+  .trailer-dialog {
+    --trailer-accent: #81d4e5;
+    --focus: var(--trailer-accent);
+    --link: var(--trailer-accent);
+    inline-size: min(960px, calc(100% - 24px));
+    max-block-size: calc(100% - 24px);
+    margin: auto;
+    overflow: auto;
+    overscroll-behavior: contain;
+    background: #101a29;
+    color: #f1f0e9;
+  }
+
+  .trailer-dialog::backdrop { background: rgb(3 10 20 / 86%); }
+
+  .trailer-dialog-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 16px;
+    min-block-size: 52px;
+    padding-inline: clamp(12px, 2.5vw, 22px);
+  }
+
+  .trailer-dialog-heading button {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-block-size: 44px;
+    cursor: pointer;
+  }
+
+  .trailer-dialog-heading button:focus-visible { outline-offset: 1px; }
+
+  .trailer-dialog-heading button:hover { color: var(--trailer-accent); }
+
+  .trailer-dialog video {
+    display: block;
+    inline-size: 100%;
+    max-block-size: 70dvh;
+    aspect-ratio: 16 / 9;
+    object-fit: contain;
+    background: #000;
+  }
+
+  .trailer-dialog-copy { padding: 14px clamp(12px, 2.5vw, 22px); }
+
+  .trailer-dialog-copy details, .trailer-error { margin-block-start: 8px; }
+
+  .trailer-dialog-copy summary {
+    display: list-item;
+   -inline-size: fit-content;
+    color: var(--trailer-accent);
+    cursor: pointer;
+  }
+
+  .trailer-dialog-copy details p { margin-block-start: 8px; white-space: pre-line; }
+</style>

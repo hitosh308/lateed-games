@@ -1,6 +1,7 @@
 ---
 import type { GetStaticPaths } from 'astro';
 import GameDetail from '../../../components/game/GameDetail.astro';
+import { getGameTrailer } from '../../../components/game/trailers';
 import Breadcrumbs from '../../../components/shared/Breadcrumbs.astro';
 import { languages, messages } from '../../../i18n';
 import SiteLayout from '../../../layouts/SiteLayout.astro';
@@ -29,7 +30,7 @@ const breadcrumbs = [
 
 <SiteLayout lang={lang} route={route} content={content} meta={makePageMeta(route, content, content.options.mode)} theme={game.theme}>
   <Breadcrumbs lang={lang} items={breadcrumbs} />
-  <GameDetail game={game} preview={content.options.mode === 'preview'}>
+  <GameDetail game={game} trailer={getGameTrailer(slug, lang, content)} preview={content.options.mode === 'preview'}>
     <Content />
   </GameDetail>
 </SiteLayout>

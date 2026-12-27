@@ -5,6 +5,7 @@ import { routePath } from '../../lib/routing';
 import LinkButton from '../shared/LinkButton.astro';
 import MediaFrame from '../shared/MediaFrame.astro';
 import Section from '../shared/Section.astro';
+import type { Trailer } from '../shared/trailer';
 import GameActions from './GameActions.astro';
 import GameGallery from './GameGallery.astro';
 import GameHero from './GameHero.astro';
@@ -12,9 +13,10 @@ import GameHero from './GameHero.astro';
 interface Props {
   game: GameDetail<unknown>;
   preview: boolean;
+  trailer?: Trailer;
 }
 
-const { game, preview } = Astro.props;
+const { game, preview, trailer } = Astro.props;
 const { lang, featureViews, gallery, relatedPosts, releaseInfo } = game;
 const ui = messages[lang];
 const labels = lang === 'ja'
@@ -25,7 +27,7 @@ const releaseDate = game.publication === 'ready' ? releaseInfo.releaseDate : und
 ---
 
 <article class="game-detail" aria-labelledby="game-title">
-  <GameHero game={game} preview={preview} />
+  <GameHero game={game} preview={preview} trailer={trailer} />
 
   <Section class="game-section game-story-section">
     <div class:list={['game-story', preview && 'game-story-with-media']}>

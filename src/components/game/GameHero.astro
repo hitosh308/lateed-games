@@ -3,14 +3,17 @@ import { messages } from '../../i18n';
 import type { GameDetail } from '../../lib/content/views';
 import MediaFrame from '../shared/MediaFrame.astro';
 import StatusLabel from '../shared/StatusLabel.astro';
+import TrailerPlayer from '../shared/TrailerPlayer.astro';
+import type { Trailer } from '../shared/trailer';
 import GameActions from './GameActions.astro';
 
 interface Props {
   game: GameDetail<unknown>;
   preview: boolean;
+  trailer?: Trailer;
 }
 
-const { game, preview } = Astro.props;
+const { game, preview, trailer } = Astro.props;
 const { lang, hero, releaseInfo } = game;
 const ui = messages[lang];
 const titleWithSubtitle = lang === 'ja' && game.theme === 'the-last-world'
@@ -24,7 +27,7 @@ const titleWithSubtitle = lang === 'ja' && game.theme === 'the-last-world'
       <MediaFrame lang={lang} media={hero} preview={preview} priority />
     </div>
   )}
-  <div class="game-hero-body">
+  <div class:list={['game-hero-body', trailer && 'game-hero-with-trailer']}>
     <div class="game-hero-copy">
       <p class="record-meta">
         <StatusLabel status={game.status} lang={lang} />
@@ -39,7 +42,8 @@ const titleWithSubtitle = lang === 'ja' && game.theme === 'the-last-world'
       </h1>
       <p class="intro-copy">{game.summary}</p>
     </div>
-    <GameActions game={game} />
+    {trailer && <div class="game-hero-trailer"><TrailerPlayer lang={lang} trailer={trailer} /></div>}
+    <div class="game-hero-actions"><GameActions game={game} /></div>
   </div>
 </section>
 
@@ -76,6 +80,12 @@ const titleWithSubtitle = lang === 'ja' && game.theme === 'the-last-world'
 
   .game-hero-media :global(img) { object-fit: contain; }
 
+  .game-hero-with-trailer { row-gap: 16px; }
+
+  @media (max-width: 767px) {
+    .game-hero-with-trailer .detail-title { max-inline-size: none; letter-spacing: 0.08em; }
+  }
+
   .game-hero-media :global(.media-placeholder) { outline-offset: -1px; }
 
   @media (min-width: 768px) {
@@ -83,6 +93,17 @@ const titleWithSubtitle = lang === 'ja' && game.theme === 'the-last-world'
       grid-template-columns: minmax(0, 1fr) minmax(15rem, 26%);
       align-items: end;
     }
+
+    .game-hero-with-trailer {
+      grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+      grid-template-areas: "copy trailer" "actions trailer";
+      grid-template-rows: auto 1fr;
+      align-items: start;
+    }
+
+    .game-hero-with-trailer .game-hero-copy { grid-area: copy; }
+    .game-hero-trailer { grid-area: trailer; }
+    .game-hero-with-trailer .game-hero-actions { grid-area: actions; max-inline-size: 17rem; }
 
     .game-hero-media :global(img),
     .game-hero-media :global(.media-placeholder) { aspect-ratio: 80 / 31; }

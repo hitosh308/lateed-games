@@ -1,11 +1,12 @@
 import { expect, test } from '@playwright/test';
 import { execFile } from 'node:child_process';
-import { cp, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import sharp from 'sharp';
 import { languages, messages } from '../../src/i18n/index';
+import { copyGameFixture } from './build-fixture';
 
 const exec = promisify(execFile);
 const root = process.cwd();
@@ -177,11 +178,7 @@ function markdown(data: Record<string, unknown>, body: string) {
 }
 
 async function buildFixture(temp: string) {
-  await Promise.all([
-    ...['src', 'public', 'package.json', 'astro.config.mjs', 'tsconfig.json'].map((path) =>
-      cp(join(root, path), join(temp, path), { recursive: true })),
-    symlink(join(root, 'node_modules'), join(temp, 'node_modules'), 'dir'),
-  ]);
+  await copyGameFixture(root, temp);
 
   const mediaDir = join(temp, 'public', 'media');
   await mkdir(mediaDir, { recursive: true });
