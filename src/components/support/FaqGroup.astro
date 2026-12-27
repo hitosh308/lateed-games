@@ -1,0 +1,30 @@
+---
+import { messages, type Language } from '../../i18n';
+import type { getFAQ } from '../../lib/content';
+
+interface Props {
+  lang: Language;
+  title: string;
+  items: ReturnType<typeof getFAQ>;
+  preview: boolean;
+}
+const { lang, title, items, preview } = Astro.props;
+const ui = messages[lang];
+---
+
+<div class="support-faq-group">
+  <h3>{title}</h3>
+  {items.map((item, index) => (
+    <details class="support-faq-item" open={index === 0}>
+      <summary>
+        <span>{item.question}</span>
+        <span class="support-faq-indicator" aria-hidden="true"></span>
+      </summary>
+      <div class="support-faq-answer">
+        {preview && <p class="support-faq-status">{item.publication === 'draft' ? ui.draft : ui.candidate}</p>}
+        <p>{item.answer}</p>
+        {item.link && <a href={item.link.href}>{item.link.label}</a>}
+      </div>
+    </details>
+  ))}
+</div>
