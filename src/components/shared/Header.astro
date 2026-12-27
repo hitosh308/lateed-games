@@ -1,0 +1,28 @@
+---
+import { messages } from '../../i18n';
+import { routePath, type LocalPage } from '../../lib/routing';
+import Container from './Container.astro';
+import LanguageSwitch from './LanguageSwitch.astro';
+import MobileMenu from './MobileMenu.astro';
+
+interface Props { route: LocalPage; siteName: string; alternatePath?: string }
+const { route, siteName, alternatePath } = Astro.props;
+const { lang } = route;
+const ui = messages[lang];
+const links = ['games', 'news', 'support'] as const;
+const parent = route.kind === 'game' ? 'games' : route.kind === 'post' ? 'news' : undefined;
+---
+<header class="site-header" data-site-header>
+  <Container class="header-inner">
+    <a class="wordmark" href={routePath(lang, 'home')} aria-current={route.kind === 'home' ? 'page' : undefined}>{siteName}</a>
+    <nav id="main-navigation" class="header-nav" aria-label={ui.navigation}>
+      {links.map((key) => (
+        <a href={routePath(lang, key)} aria-current={route.kind === key ? 'page' : parent === key ? 'location' : undefined}>{ui[key]}</a>
+      ))}
+    </nav>
+    <div class="header-controls">
+      <LanguageSwitch lang={lang} alternatePath={alternatePath} />
+      <MobileMenu lang={lang} />
+    </div>
+  </Container>
+</header>

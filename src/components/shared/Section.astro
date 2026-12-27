@@ -1,0 +1,13 @@
+---
+interface Props {
+  heading?: string;
+  level?: 2 | 3 | 4;
+  class?: string;
+}
+const { heading, level = 2, class: className } = Astro.props;
+const Heading = `h${level}` as const;
+---
+<section class:list={['content-section', className]}>
+  {heading && <Heading>{heading}</Heading>}
+  <slot />
+</section>

@@ -16,7 +16,9 @@
 
 1. `.nvmrc` に記載された Node.js を導入します。nvm の場合はリポジトリのルートで `nvm install`、`nvm use` を実行します。
 2. `node --version` と `npm --version` が上の表と一致することを確認し、`npm ci` を実行します。
-3. `npm run check` で Astro と TypeScript を検査し、`npm run build` で `dist/` に静的ファイルを生成します。
+3. `npm run check` で Astro と TypeScript を検査し、`npm run build` で `dist/` にプレビュー用静的ファイルを生成します。
+
+プレビューは全ページ noindex です。利用者の言語選択のみをブラウザーの `lateed-language` キーに保存します。正式公開の条件と `SITE_BUILD_MODE=release` の制御は [データ契約](web-contract.md#ビルドと-web-012-への引き継ぎ) を参照してください。
 
 URLの末尾スラッシュに対応するため、各ページはディレクトリ内の `index.html` に出力されます。404用のファイルは `dist/404.html` です。将来さくらインターネット スタンダードへ配備する際は、存在しないURLがこのファイルをHTTP 404で返すようにサーバー側の動作を確認します。
 
@@ -37,6 +39,7 @@ npm run preview -- --host 0.0.0.0 --port 4321
 npm run build
 npx playwright install --only-shell chromium
 npm test
+npm audit
 ```
 
 システム依存関係が不足する Linux では、ブラウザのインストール時に `--with-deps` を追加します。環境に Chromium が用意されている場合は、`PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=/usr/bin/chromium npm test` のように実行ファイルを指定できます。テスト用サーバーは `127.0.0.1:4322` を使うため、4321 のプレビューと並行して実行できます。
@@ -58,17 +61,18 @@ npx playwright test -c cms-production/playwright.config.ts
 
 | パス | 内容 |
 | --- | --- |
-| `src/pages/` | 言語選択、言語別トップ、ゲーム紹介、404 のルーティング。 |
-| `src/layouts/`、`src/components/` | 全ページ共通のHTML、ナビゲーション、再利用するUI。 |
-| `src/styles/` | Tailwind CSS の読み込みと全体スタイル。 |
-| `src/content/games/<言語>/<slug>.md` | ゲーム紹介のタイトルと本文。共通の `slug` が日英ページを対応付ける。 |
-| `src/content.config.ts` | Markdown コレクションの検出とスキーマ検証。 |
-| `src/i18n/` | 対応言語、言語名、共通の翻訳文言を格納する JSON。 |
-| `public/` | そのまま静的ビルドへコピーする公開用アセット。 |
-| `tests/` | 生成ファイル、内部リンク、ブラウザ動作の検証。 |
+| `src/pages/` | 言語選択、日英トップ、作品・ニュース・サポート・法務、404。 |
+| `src/layouts/`、`src/components/shared/` | 共通 HTML、ナビゲーション、フッター、共通 UI。 |
+| `src/styles/` | Tailwind CSS、共通トークン、作品別テーマ。 |
+| `src/content/` | 日英 Markdown ペア、ブランド設定、FAQ、素材レジストリ。 |
+| `src/content.config.ts`、`src/lib/content/` | コレクション、厳密な形状・整合性検証、ページ用の型付きビュー。 |
+| `src/lib/routing.ts`、`src/lib/seo.ts` | 共通 URL 生成、言語切替、SEO。 |
+| `src/i18n/` | 対応言語と共通 UI 文言。 |
+| `public/media/` | 承認済み実ファイル。追加時はレジストリにも登録。 |
+| `tests/foundation/`、`tests/fixtures/` | 契約、静的ビルド、ブラウザー操作と架空 fixture。 |
 | `docs/`、`.github/workflows/` | 開発文書と CI 定義。 |
 
-新しいゲームを追加する場合は、`src/content/games/ja/` と `src/content/games/en/` に同名の Markdown ファイルを追加し、それぞれに `title` と本文を記載します。言語別トップにリンクが追加され、ゲームURLが静的生成されます。翻訳の準備中は、言語切り替えリンクが対象言語のトップを開きます。
+新しい作品は `src/content/games/ja/` と `src/content/games/en/` に同名の Markdown ファイルを追加します。共有項目を揃えると、作品一覧と日英詳細 URL が生成されます。記事を追加する場合は `src/content/posts/{ja,en}/` を使います。スキーマと入力例は [データ契約](web-contract.md) と [テスト用 fixture](../tests/fixtures/) を参照してください。
 
 ## Git・PR運用
 
@@ -79,6 +83,8 @@ npx playwright test -c cms-production/playwright.config.ts
 ## 公開リポジトリの取り扱い
 
 - コミット前に差分を見て、認証情報、秘密鍵、アクセストークン、未公開のゲーム情報やシナリオが含まれていないことを確認します。
-- `public/` と `dist/` の内容は公開可能なものに限ります。仮ページには検索エンジンのインデックス登録を抑止する `noindex` を付けています。正式公開前に対象ページの設定を見直します。
+- `public/` と `dist/` の内容は公開可能なものに限ります。プレビューは noindex とし、Cloud の認証付き HTTP プレビューで共有します。公開前に [WEB-012 の配備統合](web-contract.md#ビルドと-web-012-への引き継ぎ) を完了させます。
 - 依存関係の更新時は `npm audit` を実行し、解消できない脆弱性の重大度と影響をPRに記録します。
 - Astro 7.5.3 の SVG 最適化が使う `svgo@4.1.0` には、脆弱性対応のため `css-select@7.0.0` と `css-what@8.1.0` を指定しています。Astro または SVGO の更新時に解決バージョンを確認し、上流で解消されたら上書きを削除します。
+
+Markdown 検査の `@astrojs/markdown-satteri@0.5.1`、重複 JSON キー検査の `jsonc-parser@3.3.1`、バイナリ画像検査の `sharp@0.35.6` は既存ロックファイルのバージョンを直接指定しています。

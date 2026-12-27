@@ -1,6 +1,6 @@
 # LATEED GAMES
 
-複数のオリジナルゲームを日本語と英語で紹介する、LATEED GAMES 公式サイトの開発リポジトリです。現在のページは WEB-001A の動作検証用です。
+複数のオリジナルゲームを日本語と英語で紹介する、LATEED GAMES 公式サイトの開発リポジトリです。現在のページは WEB-007B の共通基盤プレビューです。
 
 ## 開発を始める
 
@@ -29,13 +29,16 @@ npm audit
 
 ## 本番 CMS と配備
 
-`/admin/` と `/cms-oauth/` は本番 CMS パッケージで設置します。サイトの静的配備は承認済み `main` SHA ごとに手動で行います。 [オーナー向け設定・配備手順](docs/cms-production/WEB-010A-owner.md) · [実機受入](docs/cms-production/WEB-010A-acceptance.md)
+`/admin/` と `/cms-oauth/` は本番 CMS パッケージで設置します。正式サイトの静的配備は WEB-012 で release ビルドを接続した後、承認済み `main` SHA ごとに手動で行います。 [オーナー向け設定・配備手順](docs/cms-production/WEB-010A-owner.md) · [実機受入](docs/cms-production/WEB-010A-acceptance.md)
 
 ## 検証用ページ
 
 - `/` 言語選択
 - `/ja/`、`/en/` 言語別トップ
-- `/ja/games/the-last-world/`、`/en/games/the-last-world/` ゲーム紹介
+- `/{ja,en}/games/` 作品一覧、`/{ja,en}/games/the-last-world/` 既存の作品紹介
+- `/{ja,en}/news/` お知らせ、`/{ja,en}/support/` サポート、`/{ja,en}/privacy/` プライバシー
 - `/404.html` 404用成果物
 
 開発環境、技術選定、ディレクトリ構成、Git・PR運用、セキュリティは [開発ガイド](docs/development.md) を参照してください。リポジトリ内の作業規則は [AGENTS.md](AGENTS.md) に記載しています。
+
+後続ページ・CMS の入力形式は [サイトデータ契約](docs/web-contract.md) を参照してください。

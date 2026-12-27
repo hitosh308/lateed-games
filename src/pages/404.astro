@@ -1,10 +1,20 @@
 ---
-import LanguageLinks from '../components/LanguageLinks.astro';
-import { messages } from '../i18n';
+import { languageNames, languages, messages } from '../i18n';
 import SiteLayout from '../layouts/SiteLayout.astro';
+import { loadSiteContent } from '../lib/content';
+import { routePath } from '../lib/routing';
+import { makePageMeta } from '../lib/seo';
+
+const content = await loadSiteContent();
+const route = { kind: '404' } as const;
 ---
 
-<SiteLayout lang="ja" title={messages.ja.notFound}>
+<SiteLayout lang="ja" route={route} content={content} meta={makePageMeta(route, content, content.options.mode)}>
+  <h1>{messages.ja.notFound}</h1>
   <p lang="en">{messages.en.notFound}</p>
-  <LanguageLinks />
+  <ul class="language-options">
+    {languages.map((lang) => (
+      <li><a class="link-button link-button-secondary" href={routePath(lang, 'home')} lang={lang} hreflang={lang}>{languageNames[lang]}</a></li>
+    ))}
+  </ul>
 </SiteLayout>

@@ -1,0 +1,46 @@
+---
+import { messages, type Language } from '../../i18n';
+
+interface Props { lang: Language }
+const { lang } = Astro.props;
+---
+<button class="menu-toggle" type="button" aria-controls="main-navigation" aria-expanded="false" data-menu-toggle>
+  <span class="menu-icon" aria-hidden="true"></span>
+  <span class="sr-only">{messages[lang].menu}</span>
+</button>
+
+<script>
+  const header = document.querySelector<HTMLElement>('[data-site-header]');
+  const toggle = header?.querySelector<HTMLButtonElement>('[data-menu-toggle]');
+  const nav = header?.querySelector<HTMLElement>('#main-navigation');
+
+  if (header && toggle && nav) {
+    const mobile = window.matchMedia('(max-width: 767px)');
+    const setOpen = (open: boolean, restoreFocus = false) => {
+      toggle.setAttribute('aria-expanded', String(open));
+      nav.hidden = mobile.matches && !open;
+      if (restoreFocus) toggle.focus();
+    };
+    const isOpen = () => toggle.getAttribute('aria-expanded') === 'true';
+    header.dataset.enhanced = '';
+    setOpen(false);
+    toggle.addEventListener('click', () => {
+      const open = !isOpen();
+      setOpen(open);
+      if (open) nav.querySelector('a')?.focus();
+    });
+    mobile.addEventListener('change', () => setOpen(false, mobile.matches && nav.contains(document.activeElement)));
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && mobile.matches && isOpen()) {
+        event.preventDefault();
+        setOpen(false, true);
+      }
+    });
+    document.addEventListener('click', (event) => {
+      if (mobile.matches && isOpen() && event.target instanceof Node
+        && !nav.contains(event.target) && !toggle.contains(event.target)) {
+        setOpen(false, true);
+      }
+    });
+  }
+</script>

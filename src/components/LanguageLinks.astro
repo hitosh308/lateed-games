@@ -1,9 +1,0 @@
----
-import { languageNames, languages } from '../i18n';
----
-
-<ul class="flex flex-wrap gap-6">
-  {languages.map((lang) => (
-    <li><a href={`/${lang}/`} lang={lang} hreflang={lang} class="underline">{languageNames[lang]}</a></li>
-  ))}
-</ul>

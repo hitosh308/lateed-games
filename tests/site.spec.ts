@@ -5,6 +5,14 @@ const pages = [
   { path: '/', file: 'index.html', lang: 'ja', heading: 'LATEED GAMES' },
   { path: '/ja/', file: 'ja/index.html', lang: 'ja', heading: 'LATEED GAMES' },
   { path: '/en/', file: 'en/index.html', lang: 'en', heading: 'LATEED GAMES' },
+  { path: '/ja/games/', file: 'ja/games/index.html', lang: 'ja', heading: '作品' },
+  { path: '/en/games/', file: 'en/games/index.html', lang: 'en', heading: 'Games' },
+  { path: '/ja/news/', file: 'ja/news/index.html', lang: 'ja', heading: 'お知らせ' },
+  { path: '/en/news/', file: 'en/news/index.html', lang: 'en', heading: 'News' },
+  { path: '/ja/support/', file: 'ja/support/index.html', lang: 'ja', heading: 'サポート' },
+  { path: '/en/support/', file: 'en/support/index.html', lang: 'en', heading: 'Support' },
+  { path: '/ja/privacy/', file: 'ja/privacy/index.html', lang: 'ja', heading: 'プライバシー' },
+  { path: '/en/privacy/', file: 'en/privacy/index.html', lang: 'en', heading: 'Privacy' },
   {
     path: '/ja/games/the-last-world/',
     file: 'ja/games/the-last-world/index.html',
@@ -32,13 +40,18 @@ for (const { path, file, lang, heading, status = 200 } of pages) {
 
     const response = await page.goto(path);
     expect(response?.status()).toBe(status);
+    if (status === 200) expect(response?.headers()['x-robots-tag']).toBe('noindex');
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', 'noindex');
+    await expect(page.locator('link[rel="canonical"], link[rel="alternate"]')).toHaveCount(0);
+    await expect(page.locator('h1')).toHaveCount(1);
     await expect(page.locator('html')).toHaveAttribute('lang', lang);
     await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
     const placeholder = lang === 'ja' ? '開発用の仮ページ' : 'Development placeholder';
     await expect(page.getByText(placeholder, { exact: true })).toBeVisible();
 
     const urls = await page.locator('a[href]').evaluateAll((links) =>
-      links.map((link) => (link as HTMLAnchorElement).href)
+      links.filter((link) => !link.getAttribute('href')?.startsWith('#'))
+        .map((link) => (link as HTMLAnchorElement).href)
     );
 
     const origin = new URL(page.url()).origin;

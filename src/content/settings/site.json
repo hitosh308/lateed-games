@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "siteName": "LATEED GAMES",
+  "defaultLocale": "ja",
+  "brandIntro": {
+    "ja": "LATEED GAMES 公式サイトの表示を確認するためのサンプルです。",
+    "en": "Sample text for the LATEED GAMES website preview."
+  },
+  "socialLinks": [],
+  "contact": { "state": "preparing" }
+}

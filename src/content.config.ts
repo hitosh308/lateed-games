@@ -1,10 +1,12 @@
 import { defineCollection } from 'astro:content';
-import { glob } from 'astro/loaders';
-import { z } from 'astro/zod';
+import { gameSchema, postSchema, settingsSchema, faqSchema, mediaSchema, legalSchema } from './lib/content/schema.ts';
+import { markdownCollection, singleton } from './lib/content/sources.ts';
 
-const games = defineCollection({
-  loader: glob({ base: './src/content/games', pattern: '{ja,en}/*.md' }),
-  schema: z.object({ title: z.string().min(1) }),
-});
-
-export const collections = { games };
+export const collections = {
+  games: defineCollection({ loader: markdownCollection('games'), schema: gameSchema }),
+  posts: defineCollection({ loader: markdownCollection('posts'), schema: postSchema }),
+  legal: defineCollection({ loader: markdownCollection('legal'), schema: legalSchema }),
+  settings: defineCollection({ loader: singleton('src/content/settings/site.json'), schema: settingsSchema }),
+  faq: defineCollection({ loader: singleton('src/content/support/faq.json'), schema: faqSchema }),
+  media: defineCollection({ loader: singleton('src/content/media/registry.json'), schema: mediaSchema }),
+};

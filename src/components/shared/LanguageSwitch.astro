@@ -1,0 +1,14 @@
+---
+import { alternateLanguage, languageNames, messages, type Language } from '../../i18n';
+
+interface Props { lang: Language; alternatePath?: string; available?: boolean }
+const { lang, alternatePath, available = true } = Astro.props;
+const other = alternateLanguage[lang];
+---
+{available && alternatePath && (
+  <a class="language-switch" href={alternatePath}
+    lang={other} hreflang={other} data-select-language={other}
+    aria-label={languageNames[other]} title={messages[lang].language}>
+    {other.toUpperCase()}
+  </a>
+)}

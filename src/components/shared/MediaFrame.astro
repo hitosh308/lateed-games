@@ -1,0 +1,25 @@
+---
+import { messages, type Language } from '../../i18n';
+import type { MediaView } from '../../lib/content/views';
+
+interface Props {
+  lang: Language;
+  media?: MediaView;
+  aspect?: 'wide' | 'square';
+  priority?: boolean;
+  preview?: boolean;
+}
+const { lang, media, aspect = 'wide', priority = false, preview = false } = Astro.props;
+---
+{media ? (
+  <figure class="media-frame">
+    <img src={media.path} width={media.width} height={media.height} alt={media.alt}
+      loading={priority ? 'eager' : 'lazy'} fetchpriority={priority ? 'high' : undefined} decoding="async" />
+    <figcaption>
+      {media.kind === 'concept' && <strong>{messages[lang].conceptNote}</strong>}
+      {media.caption}
+    </figcaption>
+  </figure>
+) : (
+  preview && <div class:list={['media-placeholder', aspect === 'square' && 'media-square']}>{messages[lang].imagePending}</div>
+)}
