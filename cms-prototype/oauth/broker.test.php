@@ -72,9 +72,9 @@ $repo = [
     'private' => false,
     'permissions' => ['push' => true, 'admin' => false, 'maintain' => false],
 ];
-function mockGitHub(array $tokenResponse, array $identity, array $repo, string $verifier): callable
+function mockGitHub(array $tokenResponse, array $identity, array $repo, string $verifier, array $extra = []): callable
 {
-    return function (string $url, ?array $body, ?string $token) use ($tokenResponse, $identity, $repo, $verifier) {
+    return function (string $url, ?array $body, ?string $token) use ($tokenResponse, $identity, $repo, $verifier, $extra) {
         if ($url === TOKEN) {
             check($token === null && $body === [
                 'client_id' => 'mock-client',
@@ -85,11 +85,11 @@ function mockGitHub(array $tokenResponse, array $identity, array $repo, string $
             ], 'Unexpected exchange request');
             return $tokenResponse;
         }
-        check($body === null && $token === 'mock_editor_token', 'Unexpected API request');
+        check($body === null && $token === $tokenResponse['access_token'], 'Unexpected API request');
         return match ($url) {
             API . '/user' => $identity,
             API . '/repos/example/cms-test' => $repo,
-            default => throw new LogicException('Unexpected GitHub API URL'),
+            default => $extra[$url] ?? throw new LogicException('Unexpected GitHub API URL'),
         };
     };
 }
@@ -112,11 +112,68 @@ foreach ($deny as $case => $transport) {
     rejects(fn () => exchange($settings, $callback, $verifier, $transport), "Accepted $case");
 }
 
-$success = popup($settings['origin'], 'mock_editor_token', 'test-nonce');
+rejects(fn () => config(['auth_mode' => 'unknown'] + $settings), 'Unknown mode accepted');
+rejects(fn () => config(['auth_mode' => 'github_app'] + $settings), 'Missing App IDs accepted');
+$app = config(['auth_mode' => 'github_app', 'installation_id' => 250, 'repository_id' => 90] + $settings);
+$appSession = [];
+parse_str(parse_url(begin($app, $appSession, 1000), PHP_URL_QUERY), $appQuery);
+check(!array_key_exists('scope', $appQuery), 'OAuth scope was sent to GitHub App');
+check($appQuery['redirect_uri'] === $query['redirect_uri'] && $appQuery['code_challenge_method'] === 'S256', 'Unexpected App authorization options');
+$appVerifier = consumeState($appSession, $appQuery, 1001);
+check($appQuery['code_challenge'] === base64url(hash('sha256', $appVerifier, true)), 'App PKCE verifier mismatch');
+$appResponse = ['access_token' => 'ghu_mock_editor', 'token_type' => 'bearer', 'scope' => '', 'expires_in' => 28800, 'refresh_token' => 'mock_refresh_value'];
+$installationPath = API . '/user/installations?per_page=2';
+$repositoriesPath = API . '/user/installations/250/repositories?per_page=2';
+$installation = [
+    'id' => 250,
+    'repository_selection' => 'selected',
+    'permissions' => ['contents' => 'write', 'metadata' => 'read', 'pull_requests' => 'write'],
+];
+$appEndpoints = [
+    $installationPath => ['total_count' => 1, 'installations' => [$installation]],
+    $repositoriesPath => ['total_count' => 1, 'repositories' => [['id' => 90]]],
+];
+$appRepo = ['id' => 90] + $repo;
+$appTransport = mockGitHub($appResponse, ['id' => 42], $appRepo, $appVerifier, $appEndpoints);
+check(exchange($app, $callback, $appVerifier, $appTransport) === $appResponse['access_token'], 'Allowed App editor denied');
+foreach ([
+    'OAuth App token' => $tokenResponse,
+    'installation token' => ['access_token' => 'ghs_mock_installation'] + $appResponse,
+    'nonempty App scope' => ['scope' => 'public_repo'] + $appResponse,
+    'expired App token' => ['expires_in' => 0] + $appResponse,
+    'overlong App expiry' => ['expires_in' => 28801] + $appResponse,
+    'nonexpiring App token' => array_diff_key($appResponse, ['expires_in' => true]),
+] as $case => $response) {
+    // No identity or repository requests should follow rejection of the exchange response.
+    $transport = function (string $url) use ($response): array {
+        check($url === TOKEN, 'Queried GitHub after receiving an invalid token');
+        return $response;
+    };
+    rejects(fn () => exchange($app, $callback, $appVerifier, $transport), "Accepted $case");
+}
+foreach ([
+    'no installation' => [$installationPath => ['total_count' => 0, 'installations' => []]],
+    'wrong installation' => [$installationPath => ['total_count' => 1, 'installations' => [['id' => 251] + $installation]]],
+    'multiple installations' => [$installationPath => ['total_count' => 2, 'installations' => [$installation]]],
+    'all repositories selected' => [$installationPath => ['total_count' => 1, 'installations' => [['repository_selection' => 'all'] + $installation]]],
+    'broader permissions' => [$installationPath => ['total_count' => 1, 'installations' => [['permissions' => ['issues' => 'write'] + $installation['permissions']] + $installation]]],
+    'repository outside installation' => [$repositoriesPath => ['total_count' => 1, 'repositories' => [['id' => 91]]]],
+    'multiple installed repositories accessible to the user' => [$repositoriesPath => ['total_count' => 2, 'repositories' => [['id' => 90], ['id' => 91]]]],
+] as $case => $endpoints) {
+    $transport = mockGitHub($appResponse, ['id' => 42], $appRepo, $appVerifier, $endpoints + $appEndpoints);
+    rejects(fn () => exchange($app, $callback, $appVerifier, $transport), "Accepted $case");
+}
+$unknownEditor = mockGitHub($appResponse, ['id' => 43], $appRepo, $appVerifier, $appEndpoints);
+rejects(fn () => exchange($app, $callback, $appVerifier, $unknownEditor), 'Unknown App editor accepted');
+$renamedTarget = mockGitHub($appResponse, ['id' => 42], ['id' => 91] + $appRepo, $appVerifier, $appEndpoints);
+rejects(fn () => exchange($app, $callback, $appVerifier, $renamedTarget), 'Different repository at the same name accepted');
+
+$success = popup($settings['origin'], $appResponse['access_token'], 'test-nonce');
 $error = popup($settings['origin'], null, 'test-nonce');
 check(str_contains($success, 'authorizing:github'), 'Missing Decap handshake');
 check(str_contains($success, 'authorization:github:success:'), 'Missing Decap success message');
 check(str_contains($error, 'authorization:github:error:'), 'Missing Decap error message');
 check(str_contains($success, 'event.source !== opener || event.origin !== origin || event.data !== handshake'), 'Missing popup guards');
-check(!str_contains($error, 'mock_editor_token') && !str_contains($success, 'mock-secret'), 'Unexpected secret in popup');
-echo "OAuth mock checks passed.\n";
+check(str_contains($success, $appResponse['access_token']), 'Missing App user token in success popup');
+check(!str_contains($error, $appResponse['access_token']) && !str_contains($success, 'mock-secret') && !str_contains($success, $appResponse['refresh_token']), 'Unexpected secret in popup');
+echo "OAuth App and GitHub App mock checks passed.\n";
