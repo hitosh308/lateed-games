@@ -1,4 +1,4 @@
-export { default as messages } from './messages.json';
+export { default as messages } from './messages.json' with { type: 'json' };
 
 export const languages = ['ja', 'en'] as const;
 export type Language = (typeof languages)[number];

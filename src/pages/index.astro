@@ -1,10 +1,46 @@
 ---
-import LanguageLinks from '../components/LanguageLinks.astro';
-import { messages } from '../i18n';
+import { languages, languageNames, messages } from '../i18n';
 import SiteLayout from '../layouts/SiteLayout.astro';
+import { loadSiteContent } from '../lib/content';
+import { routePath } from '../lib/routing';
+import { makePageMeta } from '../lib/seo';
+
+const content = await loadSiteContent();
+const route = { kind: 'root' } as const;
 ---
 
-<SiteLayout lang="ja" title="LATEED GAMES">
-  <p>{messages.ja.selectLanguage} <span lang="en">{messages.en.selectLanguage}</span></p>
-  <LanguageLinks />
+<SiteLayout lang="ja" route={route} content={content} meta={makePageMeta(route, content, content.options.mode)}>
+  <h1 class="brand-title">{content.settings.siteName}</h1>
+  <p>{messages.ja.selectLanguage}<br /><span lang="en">{messages.en.selectLanguage}</span></p>
+  <ul class="language-options">
+    {languages.map((lang) => (
+      <li>
+        <a class="link-button link-button-secondary" href={routePath(lang, 'home')} lang={lang} hreflang={lang}
+          data-select-language={lang} data-language-option>
+          {languageNames[lang]}
+        </a>
+        <span class="language-preference" data-preference-marker={lang} lang={lang} hidden>{messages[lang].preferredLanguage}</span>
+      </li>
+    ))}
+  </ul>
 </SiteLayout>
+
+<script>
+  import { languageStorageKey, preferredLanguage } from '../i18n/preference';
+
+  let saved: string | null = null;
+  try {
+    saved = localStorage.getItem(languageStorageKey);
+  } catch {
+    // Fall back to browser languages.
+  }
+  const lang = preferredLanguage(saved, [...navigator.languages, navigator.language]);
+  const link = document.querySelector<HTMLElement>(`[data-language-option][lang="${lang}"]`);
+  const marker = document.querySelector<HTMLElement>(`[data-preference-marker="${lang}"]`);
+  if (link && marker) {
+    marker.hidden = false;
+    marker.id = 'preferred-language';
+    link.setAttribute('aria-describedby', marker.id);
+    link.classList.remove('link-button-secondary');
+  }
+</script>

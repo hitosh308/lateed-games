@@ -1,0 +1,33 @@
+---
+import type { GetStaticPaths } from 'astro';
+import Section from '../../../components/shared/Section.astro';
+import { languages, messages } from '../../../i18n';
+import SiteLayout from '../../../layouts/SiteLayout.astro';
+import { getContact, getFAQ, loadSiteContent } from '../../../lib/content';
+import { makePageMeta } from '../../../lib/seo';
+
+export const getStaticPaths = (() => languages.map((lang) => ({ params: { lang } }))) satisfies GetStaticPaths;
+const { lang } = Astro.params;
+const content = await loadSiteContent();
+const route = { kind: 'support', lang } as const;
+const ui = messages[lang];
+const faq = getFAQ(lang, content);
+const contact = getContact(content);
+---
+
+<SiteLayout lang={lang} route={route} content={content} meta={makePageMeta(route, content, content.options.mode)}>
+  <h1>{ui.support}</h1>
+  <Section heading={ui.faq}>
+    {faq.length === 0 && <p>{ui.noFaq}</p>}
+    {faq.map((item) => (
+      <details class="faq">
+        <summary>{item.question}</summary>
+        <p class="faq-answer">{item.answer}</p>
+        {item.link && <a href={item.link.href}>{item.link.label}</a>}
+      </details>
+    ))}
+  </Section>
+  <Section heading={ui.contact}>
+    {contact.state === 'available' ? <a href={contact.href}>{contact.email}</a> : <p>{ui.contactPreparing}</p>}
+  </Section>
+</SiteLayout>

@@ -1,0 +1,15 @@
+---
+interface Props {
+  label: string;
+  href?: string;
+  external?: boolean;
+  variant?: 'primary' | 'secondary';
+  unavailableText?: string;
+}
+const { label, href, external = false, variant = 'primary', unavailableText } = Astro.props;
+---
+{href ? (
+  <a class:list={['link-button', variant === 'secondary' && 'link-button-secondary']} href={href} rel={external ? 'external' : undefined}>{label}</a>
+) : (
+  unavailableText && <p class="action-unavailable">{unavailableText}</p>
+)}

@@ -1,0 +1,8 @@
+---
+import { messages, type Language } from '../../i18n';
+import type { GameData } from '../../lib/content/schema';
+
+interface Props { status: GameData['status']; lang: Language }
+const { status, lang } = Astro.props;
+---
+<span class="status-label">{messages[lang].status[status]}</span>

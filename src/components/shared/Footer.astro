@@ -1,0 +1,27 @@
+---
+import { messages } from '../../i18n';
+import type { MediaView, SiteSettingsView } from '../../lib/content/views';
+import { routePath, type LocalPage } from '../../lib/routing';
+import Container from './Container.astro';
+
+interface Props { route: LocalPage; settings: SiteSettingsView; logo?: MediaView }
+const { route, settings, logo } = Astro.props;
+const { lang } = route;
+const ui = messages[lang];
+const links = ['games', 'news', 'support', 'privacy'] as const;
+---
+<footer class="site-footer">
+  <Container class="footer-inner">
+    <div>
+      <a class="wordmark" href={routePath(lang, 'home')}>
+        {logo ? <img src={logo.path} width={logo.width} height={logo.height} alt={settings.siteName} loading="lazy" /> : settings.siteName}
+      </a>
+      {settings.footerText && <p>{settings.footerText}</p>}
+    </div>
+    <nav aria-label={ui.footerNavigation}>
+      {links.map((key) => <a href={routePath(lang, key)} aria-current={route.kind === key ? 'page' : undefined}>{ui[key]}</a>)}
+      {settings.socialLinks.map(({ href, label }) => <a href={href} rel="external">{label}</a>)}
+    </nav>
+    <small>© {settings.siteName}</small>
+  </Container>
+</footer>

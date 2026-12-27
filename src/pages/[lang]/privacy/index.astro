@@ -1,0 +1,25 @@
+---
+import type { GetStaticPaths } from 'astro';
+import { languages, messages } from '../../../i18n';
+import SiteLayout from '../../../layouts/SiteLayout.astro';
+import { getPrivacy, loadSiteContent } from '../../../lib/content';
+import { makePageMeta } from '../../../lib/seo';
+
+export const getStaticPaths = (() => languages.map((lang) => ({ params: { lang } }))) satisfies GetStaticPaths;
+const { lang } = Astro.params;
+const content = await loadSiteContent();
+const route = { kind: 'privacy', lang } as const;
+const ui = messages[lang];
+const privacy = getPrivacy(lang, content);
+const Content = privacy && (await privacy.renderedBody()).Content;
+---
+
+<SiteLayout lang={lang} route={route} content={content} meta={makePageMeta(route, content, content.options.mode)}>
+  <h1>{privacy?.title ?? ui.privacy}</h1>
+  {privacy && Content ? (
+    <Fragment>
+      <p>{ui.revisedDate} <time datetime={privacy.revisedDate}>{privacy.revisedDate}</time></p>
+      <div class="prose-body"><Content /></div>
+    </Fragment>
+  ) : <p>{ui.privacyPreparing}</p>}
+</SiteLayout>

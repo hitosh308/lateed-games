@@ -1,0 +1,17 @@
+[data-theme="the-last-world"] {
+  --surface: #182539;
+  --foreground: #f1f0e9;
+  --muted: #c1ced5;
+  --outline: #495b6b;
+  --link: var(--tlw-accent);
+  --focus: var(--tlw-accent);
+  --button-bg: var(--tlw-accent);
+  --button-text: #182539;
+  background: var(--surface);
+  color: var(--foreground);
+}
+
+[data-theme="the-last-world"] .detail-title {
+  font-family: Georgia, "Noto Serif JP", serif;
+  letter-spacing: 0.025em;
+}
