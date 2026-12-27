@@ -1,0 +1,10 @@
+---
+import LanguageLinks from '../components/LanguageLinks.astro';
+import { messages } from '../i18n';
+import SiteLayout from '../layouts/SiteLayout.astro';
+---
+
+<SiteLayout lang="ja" title="LATEED GAMES">
+  <p>{messages.ja.selectLanguage} <span lang="en">{messages.en.selectLanguage}</span></p>
+  <LanguageLinks />
+</SiteLayout>

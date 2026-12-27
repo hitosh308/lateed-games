@@ -1,0 +1,77 @@
+import { access } from 'node:fs/promises';
+import { expect, test } from '@playwright/test';
+
+const pages = [
+  { path: '/', file: 'index.html', lang: 'ja', heading: 'LATEED GAMES' },
+  { path: '/ja/', file: 'ja/index.html', lang: 'ja', heading: 'LATEED GAMES' },
+  { path: '/en/', file: 'en/index.html', lang: 'en', heading: 'LATEED GAMES' },
+  {
+    path: '/ja/games/the-last-world/',
+    file: 'ja/games/the-last-world/index.html',
+    lang: 'ja',
+    heading: 'THE LAST WORLD',
+  },
+  {
+    path: '/en/games/the-last-world/',
+    file: 'en/games/the-last-world/index.html',
+    lang: 'en',
+    heading: 'THE LAST WORLD',
+  },
+  {
+    path: '/missing-web-001a/',
+    file: '404.html',
+    lang: 'ja',
+    heading: 'ページが見つかりません',
+    status: 404,
+  },
+];
+
+for (const { path, file, lang, heading, status = 200 } of pages) {
+  test(`${file} is generated, rendered, and linked correctly`, async ({ page, request }) => {
+    await access(new URL(`../dist/${file}`, import.meta.url));
+
+    const response = await page.goto(path);
+    expect(response?.status()).toBe(status);
+    await expect(page.locator('html')).toHaveAttribute('lang', lang);
+    await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
+    const placeholder = lang === 'ja' ? '開発用の仮ページ' : 'Development placeholder';
+    await expect(page.getByText(placeholder, { exact: true })).toBeVisible();
+
+    const urls = await page.locator('a[href]').evaluateAll((links) =>
+      links.map((link) => (link as HTMLAnchorElement).href)
+    );
+
+    const origin = new URL(page.url()).origin;
+    const internalPaths = new Set(
+      urls.map((url) => new URL(url))
+        .filter((url) => url.origin === origin || url.origin === 'https://lateed-games.com')
+        .map((url) => url.pathname + url.search)
+    );
+
+    expect(internalPaths.size).toBeGreaterThan(0);
+    for (const target of internalPaths) {
+      const linkResponse = await request.get(target, { maxRedirects: 0 });
+      try {
+        expect(linkResponse.status(), `Broken link from ${path} to ${target}`).toBe(200);
+      } finally {
+        await linkResponse.dispose();
+      }
+    }
+  });
+}
+
+test('visitors can choose Japanese and switch the game page to English on mobile', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await page.getByRole('link', { name: '日本語' }).click();
+  await expect(page).toHaveURL(/\/ja\/$/);
+
+  await page.getByRole('link', { name: 'THE LAST WORLD' }).click();
+  await expect(page).toHaveURL(/\/ja\/games\/the-last-world\/$/);
+
+  await page.getByRole('link', { name: 'English' }).click();
+  await expect(page).toHaveURL(/\/en\/games\/the-last-world\/$/);
+  await expect(page.getByText('This text is provided to check the game page layout.')).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveCSS('font-size', '30px');
+  expect(await page.locator('html').evaluate((element) => element.scrollWidth)).toBe(390);
+});

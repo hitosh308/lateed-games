@@ -1,0 +1,73 @@
+# 開発ガイド
+
+## 採用技術
+
+| 技術 | バージョン | 選定理由 |
+| --- | --- | --- |
+| Node.js | 24.22.3 LTS | `lateed-games-dev` に導入済みの LTS で、Astro 7 と Tailwind CSS のビルド要件を満たす。ローカルと CI は `.nvmrc` を共用する。 |
+| npm | 11.19.1 | 採用した Node.js の配布版に付属し、同じバージョンでロックファイルから依存関係を復元できる。 |
+| Astro | 7.5.3 | Node.js 24 に対応する安定版。静的HTMLの生成と Markdown コンテンツのスキーマ検証を標準機能で扱える。 |
+| Tailwind CSS、`@tailwindcss/vite` | 4.3.5 | Astro 7 の Vite 8 に対応する安定版。公式 Vite プラグインで組み込む。 |
+| TypeScript、`@astrojs/check` | 6.0.3、0.9.12 | チェッカーの対応範囲に含まれる安定版を使用し、Astro の厳格な設定でページとテストを検査する。 |
+| `@types/node` | 24.19.5 | Node.js 24 系の API を、Playwright 設定とテストで型チェックする。 |
+| Playwright | 1.66.1 | Node.js 24 に対応する安定版。Chromium で静的成果物の画面とリンクを確認できる。 |
+
+## 環境構築とビルド
+
+1. `.nvmrc` に記載された Node.js を導入します。nvm の場合はリポジトリのルートで `nvm install`、`nvm use` を実行します。
+2. `node --version` と `npm --version` が上の表と一致することを確認し、`npm ci` を実行します。
+3. `npm run check` で Astro と TypeScript を検査し、`npm run build` で `dist/` に静的ファイルを生成します。
+
+URLの末尾スラッシュに対応するため、各ページはディレクトリ内の `index.html` に出力されます。404用のファイルは `dist/404.html` です。将来さくらインターネット スタンダードへ配備する際は、存在しないURLがこのファイルをHTTP 404で返すようにサーバー側の動作を確認します。
+
+## HTTPプレビュー
+
+開発時は `npm run dev` を実行します。静的ビルドの確認には、次のコマンドを使用します。
+
+```sh
+npm run build
+npm run preview -- --host 0.0.0.0 --port 4321
+```
+
+同じ端末では `http://localhost:4321/` を確認します。Codex Cloud は既存環境 `lateed-games-dev` の HTTP Preview ポート 4321 を使用します。プレビューURLのホスト名を許可するには、起動コマンドに `--allowed-hosts <プレビューURLのホスト名>` を追加します。ホームディレクトリへの書き込みが制限される環境では、Astro コマンドを `ASTRO_TELEMETRY_DISABLED=1` 付きで実行できます。
+
+## テストと CI
+
+```sh
+npm run build
+npx playwright install --only-shell chromium
+npm test
+```
+
+システム依存関係が不足する Linux では、ブラウザのインストール時に `--with-deps` を追加します。環境に Chromium が用意されている場合は、`PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=/usr/bin/chromium npm test` のように実行ファイルを指定できます。テスト用サーバーは `127.0.0.1:4322` を使うため、4321 のプレビューと並行して実行できます。
+
+`main` 宛てPRと `main` へのpushで、GitHub-hosted Linux runner の単一ジョブが `npm ci`、型チェック、静的ビルド、Chromium テストを実行します。npm のダウンロードキャッシュを使用し、GitHub トークンの権限は `contents: read` です。
+
+## ディレクトリと責務
+
+| パス | 内容 |
+| --- | --- |
+| `src/pages/` | 言語選択、言語別トップ、ゲーム紹介、404 のルーティング。 |
+| `src/layouts/`、`src/components/` | 全ページ共通のHTML、ナビゲーション、再利用するUI。 |
+| `src/styles/` | Tailwind CSS の読み込みと全体スタイル。 |
+| `src/content/games/<言語>/<slug>.md` | ゲーム紹介のタイトルと本文。共通の `slug` が日英ページを対応付ける。 |
+| `src/content.config.ts` | Markdown コレクションの検出とスキーマ検証。 |
+| `src/i18n/` | 対応言語、言語名、共通の翻訳文言を格納する JSON。 |
+| `public/` | そのまま静的ビルドへコピーする公開用アセット。 |
+| `tests/` | 生成ファイル、内部リンク、ブラウザ動作の検証。 |
+| `docs/`、`.github/workflows/` | 開発文書と CI 定義。 |
+
+新しいゲームを追加する場合は、`src/content/games/ja/` と `src/content/games/en/` に同名の Markdown ファイルを追加し、それぞれに `title` と本文を記載します。言語別トップにリンクが追加され、ゲームURLが静的生成されます。翻訳の準備中は、言語切り替えリンクが対象言語のトップを開きます。
+
+## Git・PR運用
+
+- 最新の `main` を基準に、タスクごとに作業ブランチを作成します。
+- PRの接続先は `hitosh308/lateed-games` の `main` です。PRにはタスク番号、変更の要約、検証結果、残っている課題を記載します。
+- CIの成功とオーナーの承認を確認してからマージします。
+
+## 公開リポジトリの取り扱い
+
+- コミット前に差分を見て、認証情報、秘密鍵、アクセストークン、未公開のゲーム情報やシナリオが含まれていないことを確認します。
+- `public/` と `dist/` の内容は公開可能なものに限ります。仮ページには検索エンジンのインデックス登録を抑止する `noindex` を付けています。正式公開前に対象ページの設定を見直します。
+- 依存関係の更新時は `npm audit` を実行し、解消できない脆弱性の重大度と影響をPRに記録します。
+- Astro 7.5.3 の SVG 最適化が使う `svgo@4.1.0` には、脆弱性対応のため `css-select@7.0.0` と `css-what@8.1.0` を指定しています。Astro または SVGO の更新時に解決バージョンを確認し、上流で解消されたら上書きを削除します。

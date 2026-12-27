@@ -1,0 +1,14 @@
+{
+  "ja": {
+    "placeholder": "開発用の仮ページ",
+    "selectLanguage": "言語を選択してください。",
+    "games": "ゲーム一覧",
+    "notFound": "ページが見つかりません"
+  },
+  "en": {
+    "placeholder": "Development placeholder",
+    "selectLanguage": "Choose your language.",
+    "games": "Games",
+    "notFound": "Page not found"
+  }
+}
