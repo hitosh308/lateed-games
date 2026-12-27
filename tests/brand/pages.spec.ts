@@ -1,15 +1,19 @@
 import { expect, test } from '@playwright/test';
+import { brandLabels } from '../../src/components/brand/labels.ts';
 import { languages, messages } from '../../src/i18n/index.ts';
 
 for (const lang of languages) {
   const ui = messages[lang];
+  const labels = brandLabels[lang];
 
   test(`${lang}: brand pages reflow and link to the same language`, async ({ page, request }) => {
     for (const path of [`/${lang}/`, `/${lang}/games/`]) {
       await page.goto(path);
       const isHome = path === `/${lang}/`;
       const brand = page.locator('.brand-page');
-      await expect(brand.getByRole('heading', { level: 1, name: isHome ? 'LATEED GAMES' : ui.games })).toBeVisible();
+      await expect(brand.getByRole('heading', {
+        level: 1, name: isHome ? 'LATEED GAMES' : labels.gamesTitle, exact: true,
+      })).toBeVisible();
 
       for (const width of [320, 390, 768, 1440]) {
         await page.setViewportSize({ width, height: 900 });
@@ -20,15 +24,26 @@ for (const lang of languages) {
           expect(introduction).not.toBeNull();
           expect(logo).not.toBeNull();
           if (introduction && logo) {
-            if (width < 768) expect(logo.y).toBeGreaterThan(introduction.y + introduction.height);
-            else expect(logo.x).toBeGreaterThan(introduction.x + introduction.width);
+            if (width < 768) expect(introduction.y).toBeGreaterThan(logo.y + logo.height);
+            else expect(introduction.x).toBeGreaterThan(logo.x + logo.width);
           }
-          const gamesLink = await brand.getByRole('link', { name: ui.allGames }).boundingBox();
+          const featured = await brand.locator('.brand-highlight').boundingBox();
           const newsHeading = await brand.getByRole('heading', { name: ui.news, exact: true }).boundingBox();
-          expect(gamesLink).not.toBeNull();
+          expect(featured).not.toBeNull();
           expect(newsHeading).not.toBeNull();
-          if (gamesLink && newsHeading) {
-            expect(newsHeading.y).toBeGreaterThan(gamesLink.y + gamesLink.height);
+          if (featured && newsHeading) {
+            expect(newsHeading.y).toBeGreaterThan(featured.y + featured.height);
+          }
+        }
+        const card = brand.getByRole('article').first();
+        if (await card.count()) {
+          const media = await card.locator('.brand-game-media').boundingBox();
+          const details = await card.locator('.brand-game-details').boundingBox();
+          expect(media).not.toBeNull();
+          expect(details).not.toBeNull();
+          if (media && details) {
+            if (width < 768) expect(details.y).toBeGreaterThanOrEqual(media.y + media.height);
+            else expect(details.x).toBeGreaterThanOrEqual(media.x + media.width);
           }
         }
       }
@@ -49,8 +64,8 @@ for (const lang of languages) {
 
       if (isHome) {
         await expect(brand.getByRole('link', { name: ui.allGames })).toHaveAttribute('href', `/${lang}/games/`);
-        await expect(brand.getByRole('link', { name: ui.news })).toHaveAttribute('href', `/${lang}/news/`);
-        await brand.getByRole('link', { name: ui.support }).click();
+        await expect(brand.getByRole('link', { name: labels.allNews })).toHaveAttribute('href', `/${lang}/news/`);
+        await brand.getByRole('link', { name: labels.viewSupport }).click();
         await expect(page).toHaveURL(new RegExp(`/${lang}/support/$`));
       } else {
         await expect(brand.getByRole('link', { name: ui.home })).toHaveAttribute('href', `/${lang}/`);

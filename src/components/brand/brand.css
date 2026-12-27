@@ -1,37 +1,50 @@
 .brand-page {
   --brand-panel: #f8f7f1;
   --brand-media: #e7e8e0;
-  --brand-block-space: clamp(2rem, 6vw, 4.5rem);
+  --brand-support-bg: #e2e6da;
+  --brand-section-space: clamp(1.5rem, 3.5vw, 3rem);
 }
 
-.brand-home {
-  display: grid;
-  gap: var(--brand-block-space);
+.page-content:has(> .brand-home) {
+  padding-block: 0;
+}
+
+.page-content:has(> .brand-home) > .preview-note {
+  padding-block-start: 0.75rem;
 }
 
 .brand-home .brand-hero {
   display: grid;
   align-items: center;
-  gap: clamp(1.5rem, 4vw, 3.5rem);
-  background: var(--brand-panel);
-  border: 1px solid var(--outline);
-  padding: clamp(1.25rem, 5vw, 3.5rem);
+  gap: clamp(1.5rem, 5vw, 4.5rem);
+  padding-block: clamp(1.5rem, 4vw, 3.75rem);
 }
 
-.brand-introduction h1 {
-  font-size: clamp(2.25rem, 5.5vw, 4.75rem);
-  letter-spacing: 0.025em;
-  line-height: 1.02;
+.brand-introduction h1,
+.brand-catalog h1 {
+  font-size: clamp(2rem, 3.55vw, 3rem);
+  font-weight: 550;
+  letter-spacing: 0;
+  line-height: 1.3;
+}
+
+.brand-introduction p,
+.brand-catalog-heading p,
+.brand-support p {
+  margin-block-start: 0.65rem;
+  color: var(--muted);
 }
 
 .brand-introduction p {
   max-inline-size: 55ch;
-  margin-block-start: 1.25rem;
-  font-size: clamp(1rem, 1.8vw, 1.2rem);
-  white-space: pre-line;
 }
 
-.brand-page .brand-logo img {
+.brand-introduction .link-button {
+  margin-block-start: clamp(1.25rem, 2.5vw, 2rem);
+}
+
+.brand-page .brand-logo img,
+.brand-page .brand-logo .media-placeholder {
   inline-size: 100%;
   block-size: auto;
   aspect-ratio: 1700 / 1050;
@@ -42,46 +55,132 @@
   padding: 1rem;
   outline: 0;
   background: var(--brand-media);
+  color: var(--muted);
   text-align: center;
 }
 
-.brand-page .brand-logo .media-placeholder {
-  aspect-ratio: 1700 / 1050;
+.brand-page .brand-logo figcaption:empty,
+.brand-page .brand-game-media figcaption:empty {
+  display: none;
 }
 
-.brand-page .brand-section {
-  padding-block-start: clamp(1rem, 3vw, 2rem);
+.brand-page :is(.brand-highlight, .brand-support) {
+  padding-block: var(--brand-section-space);
+  border-block-start: 0;
+  background: var(--band-color);
+  box-shadow: 0 0 0 100vmax var(--band-color);
+  clip-path: inset(0 -100vmax);
 }
 
-.brand-page .brand-section > * + * {
-  margin-block-start: clamp(1rem, 2vw, 1.5rem);
+.brand-home .brand-highlight {
+  --band-color: var(--brand-ink);
+  --brand-media: #26364a;
+  --foreground: var(--brand-bg);
+  --muted: #d2d9dd;
+  --focus: var(--tlw-accent);
+  --button-bg: var(--brand-bg);
+  --button-text: var(--brand-ink);
+  color: var(--foreground);
 }
 
-.brand-page .brand-empty {
-  padding: clamp(1rem, 3vw, 1.5rem);
-  border: 1px solid var(--outline);
-  background: var(--brand-panel);
+.brand-home .brand-highlight-empty > p {
+  margin-block-start: 0.65rem;
   color: var(--muted);
 }
 
-.brand-catalog {
+.brand-home .brand-updates {
+  padding-block: var(--brand-section-space);
+  border-block-start: 0;
+}
+
+.brand-updates .brand-updates-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+  margin-block-end: clamp(0.75rem, 2vw, 1.5rem);
+}
+
+.brand-updates .brand-updates-heading .link-button {
+  min-inline-size: 0;
+  padding-inline: 0;
+  border-color: transparent;
+  color: var(--link);
+}
+
+.brand-home .brand-news,
+.brand-page .brand-empty {
+  border-block-start: 1px solid var(--outline);
+}
+
+.brand-home .brand-news li,
+.brand-page .brand-empty {
+  padding-block: 0.875rem;
+  border-block-end: 1px solid var(--outline);
+}
+
+.brand-page .brand-empty {
+  color: var(--muted);
+}
+
+.brand-home .brand-news li {
   display: grid;
-  gap: clamp(1rem, 2.8vw, 2rem);
+  align-items: baseline;
+  gap: 0.4rem 1.5rem;
+}
+
+.brand-news h3 {
+  font-weight: 550;
+  line-height: 1.4;
+}
+
+.brand-home .brand-support {
+  --band-color: var(--brand-support-bg);
+  display: grid;
+  justify-items: start;
+  align-items: center;
+  gap: 1.25rem 3rem;
+}
+
+.brand-home .brand-support > * + * {
+  margin-block-start: 0;
+}
+
+.brand-support .link-button-secondary {
+  border-color: var(--brand-ink);
+  background: var(--brand-bg);
+}
+
+.page-content:has(> .brand-catalog) {
+  padding-block: clamp(1.25rem, 3vw, 2rem) clamp(2.5rem, 6vw, 4.5rem);
+}
+
+.brand-catalog-heading {
+  margin-block-start: 0.75rem;
+}
+
+.brand-page .brand-gallery,
+.brand-catalog > .brand-empty {
+  margin-block-start: clamp(2rem, 4vw, 3rem);
 }
 
 .brand-page .brand-gallery {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr));
-  gap: clamp(1rem, 3vw, 2rem);
-}
-
-.brand-page .brand-gallery > li {
-  display: grid;
+  gap: clamp(1.25rem, 3vw, 2rem);
 }
 
 .brand-page .brand-game-card {
   display: grid;
-  align-content: start;
+  align-items: start;
+  min-inline-size: 0;
+}
+
+.brand-page .brand-game-featured {
+  gap: clamp(1rem, 3.5vw, 2.75rem);
+}
+
+.brand-catalog .brand-game-card {
   border: 1px solid var(--outline);
   background: var(--brand-panel);
 }
@@ -90,60 +189,120 @@
   inline-size: 100%;
   block-size: auto;
   aspect-ratio: 16 / 9;
-  object-fit: cover;
-  background: var(--brand-media);
+  object-fit: contain;
+  background: var(--brand-ink);
 }
 
 .brand-page .brand-game-media figcaption {
-  padding: 0 1rem 0.5rem;
-}
-
-.brand-page .brand-game-media figcaption:empty,
-.brand-page .brand-logo figcaption:empty {
-  display: none;
+  margin-block-start: 0;
+  padding: 0.35rem 0.75rem;
+  background: var(--brand-ink);
+  color: var(--brand-bg);
+  font-size: 0.75rem;
 }
 
 .brand-page .brand-game-details {
   align-self: center;
   display: grid;
-  gap: 0.75rem;
-  padding: clamp(1rem, 3vw, 2rem);
+  justify-items: start;
+  gap: clamp(0.55rem, 1.6vw, 1.25rem);
+  min-inline-size: 0;
 }
 
-.brand-page .brand-game-details :is(h2, h3) {
-  font-size: clamp(1.25rem, 2.5vw, 1.75rem);
+.brand-catalog .brand-game-details {
+  padding: clamp(1rem, 3vw, 2.5rem);
+}
+
+.brand-page .brand-game-details h2 {
+  font-size: clamp(1.4rem, 2.6vw, 2.125rem);
+  font-weight: 550;
+  letter-spacing: 0.07em;
+}
+
+.brand-page .brand-game-details > p,
+.brand-page .brand-record-meta {
+  color: var(--muted);
 }
 
 .brand-page .brand-record-meta {
   display: flex;
-  align-items: center;
   flex-wrap: wrap;
-  gap: 0.35rem 0.75rem;
-  color: var(--muted);
+  align-items: center;
+  gap: 0.35rem 0.875rem;
   font-size: 0.875rem;
 }
 
-.brand-page .brand-news li {
-  display: grid;
-  align-items: baseline;
-  gap: 0.25rem 1.5rem;
-  padding-block: 0.875rem;
-  border-block-end: 1px solid var(--outline);
+.brand-page .status-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0;
+  border: 0;
+  color: var(--link);
 }
 
-.brand-page .brand-support {
-  padding: clamp(1rem, 3vw, 2rem);
-  border: 1px solid var(--outline);
-  background: var(--brand-panel);
+.brand-page .brand-game-featured .status-label {
+  color: var(--tlw-accent);
+}
+
+.brand-page .status-label::before {
+  content: "";
+  inline-size: 0.45rem;
+  block-size: 0.45rem;
+  flex: none;
+  background: currentColor;
+}
+
+.brand-page .link-button,
+.brand-page .brand-arrow {
+  justify-content: space-between;
+  gap: 1.25rem;
+}
+
+.brand-page .link-button {
+  min-block-size: 48px;
+  min-inline-size: min(100%, 12.5rem);
+  max-inline-size: 100%;
+  border-radius: 0;
+  font-size: 0.9rem;
+}
+
+.brand-page .brand-arrow:not(.link-button) {
+  display: flex;
+  align-items: center;
+  min-block-size: 44px;
+  color: var(--foreground);
+}
+
+.brand-page :is(.link-button, .brand-arrow)::after {
+  content: "";
+  inline-size: 1.1rem;
+  block-size: 0.8rem;
+  flex: none;
+  background: currentColor;
+  clip-path: polygon(0 46%, 84% 46%, 63% 19%, 70% 12%, 100% 50%, 70% 88%, 63% 81%, 84% 54%, 0 54%);
 }
 
 @media (min-width: 768px) {
-  .brand-home .brand-hero:has(.brand-logo),
-  .brand-page .brand-game-featured:has(.brand-game-media) {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  .brand-home .brand-hero:has(.brand-logo) {
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
   }
 
-  .brand-page .brand-news li {
-    grid-template-columns: minmax(0, 16rem) minmax(0, 1fr);
+  .brand-page .brand-game-card:has(.brand-game-media) {
+    grid-template-columns: minmax(0, 57fr) minmax(0, 43fr);
+  }
+
+  .brand-home .brand-news li {
+    grid-template-columns: minmax(0, 19.75rem) minmax(0, 1fr);
+  }
+
+  .brand-home .brand-support {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+}
+
+@media (width < 768px) {
+  .brand-catalog .brand-game-details .link-button {
+    inline-size: 100%;
   }
 }

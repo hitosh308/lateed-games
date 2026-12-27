@@ -1,6 +1,7 @@
 ---
 import type { GetStaticPaths } from 'astro';
 import GameCard from '../../components/brand/GameCard.astro';
+import { brandLabels } from '../../components/brand/labels';
 import LinkButton from '../../components/shared/LinkButton.astro';
 import MediaFrame from '../../components/shared/MediaFrame.astro';
 import Section from '../../components/shared/Section.astro';
@@ -21,50 +22,57 @@ const games = getGames(lang, content);
 const featured = games.find((game) => game.slug === settings.featuredGameSlug) ?? games[0];
 const latest = getLatestPosts(lang, content);
 const preview = content.options.mode === 'preview';
-const media = getMedia('brand-logo-navy', lang, content);
+const media = getMedia('brand-logo-ivory', lang, content);
 const logo = media?.kind === 'logo' ? media : undefined;
 const dateFormat = new Intl.DateTimeFormat(lang, { dateStyle: 'medium', timeZone: 'UTC' });
+const labels = brandLabels[lang];
 ---
 
 <SiteLayout lang={lang} route={route} content={content} meta={makePageMeta(route, content, content.options.mode)}>
   <div class="brand-page brand-home">
     <div class="brand-hero">
-      <div class="brand-introduction">
-        <h1>{settings.siteName}</h1>
-        <p>{settings.brandIntro}</p>
-      </div>
       {(logo || preview) && (
         <div class="brand-logo">
           <MediaFrame lang={lang} media={logo} priority preview={preview} />
         </div>
       )}
+      <div class="brand-introduction">
+        <h1>{settings.siteName}</h1>
+        <p>{settings.brandIntro}</p>
+        <LinkButton label={ui.allGames} href={routePath(lang, 'games')} />
+      </div>
     </div>
-    <Section heading={ui.games} class="brand-section">
+    <Section class="brand-highlight">
       {featured
-        ? <GameCard game={featured} level={3} featured preview={preview} />
-        : <p class="brand-empty">{ui.noGames}</p>}
-      <LinkButton label={ui.allGames} href={routePath(lang, 'games')} variant="secondary" />
+        ? <GameCard game={featured} featured preview={preview} />
+        : <div class="brand-highlight-empty"><h2>{ui.games}</h2><p>{ui.noGames}</p></div>}
     </Section>
-    <Section heading={ui.news} class="brand-section">
+    <Section class="brand-updates">
+      <div class="brand-updates-heading">
+        <h2>{ui.news}</h2>
+        <LinkButton label={labels.allNews} href={routePath(lang, 'news')} variant="secondary" />
+      </div>
       {latest.length === 0 ? <p class="brand-empty">{ui.noNews}</p> : (
         <ul class="brand-news" role="list">
           {latest.map((post) => (
             <li>
               <div class="brand-record-meta">
-                {post.date && <time datetime={post.date}>{dateFormat.format(new Date(post.date))}</time>}
                 <span>{ui.postType[post.type]}</span>
+                {post.date && <time datetime={post.date}>{dateFormat.format(new Date(post.date))}</time>}
                 {preview && <span>{post.publication === 'draft' ? ui.draft : ui.candidate}</span>}
               </div>
-              <h3><a href={post.detailPath}>{post.title}</a></h3>
+              <h3><a class="brand-arrow" href={post.detailPath}>{post.title}</a></h3>
             </li>
           ))}
         </ul>
       )}
-      <LinkButton label={ui.news} href={routePath(lang, 'news')} variant="secondary" />
     </Section>
-    <Section class="brand-section brand-support">
-      <h2><a href={routePath(lang, 'support')}>{ui.support}</a></h2>
-      <p>{ui.descriptions.support}</p>
+    <Section class="brand-support">
+      <div>
+        <h2>{ui.support}{lang === 'ja' ? '・' : ' & '}{ui.contact}</h2>
+        <p>{ui.descriptions.support}</p>
+      </div>
+      <LinkButton label={labels.viewSupport} href={routePath(lang, 'support')} variant="secondary" />
     </Section>
   </div>
 </SiteLayout>

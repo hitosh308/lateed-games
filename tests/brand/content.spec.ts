@@ -23,7 +23,7 @@ async function populateFixture(project: string) {
   };
   const items = [
     {
-      ...reference, id: 'brand-logo-navy', kind: 'logo', path: '/media/fixture-logo.png',
+      ...reference, id: 'brand-logo-ivory', kind: 'logo', path: '/media/fixture-logo.png',
       width: 1700, height: 1050, alt: { ja: 'テストロゴ', en: 'Fixture logo' },
       caption: { ja: '検証用ロゴ', en: 'Test logo' },
     },
@@ -134,7 +134,9 @@ test('isolated builds render empty and populated brand pages in both languages',
         links.map((link) => link.getAttribute('href'))
       )).toEqual(['first-game', 'second-game', 'featured-game'].map((slug) => `/${lang}/games/${slug}/`));
       await expect(cards.nth(0).getByText(ui.draft)).toBeVisible();
+      await expect(cards.nth(0).getByText(ui.platform.steam_planned)).toBeVisible();
       await expect(cards.nth(1).getByText(ui.status.announced)).toBeVisible();
+      await expect(cards.nth(1).getByText(ui.platform.steam, { exact: true })).toBeVisible();
       await expect(cards.nth(2).getByText(ui.candidate)).toBeVisible();
     }
   } finally {
