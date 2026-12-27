@@ -9,9 +9,10 @@ interface Props {
   preview: boolean;
   detail?: boolean;
   updatedDate?: string;
+  gameTitle?: string;
 }
 
-const { lang, post, preview, detail = false, updatedDate } = Astro.props;
+const { lang, post, preview, detail = false, updatedDate, gameTitle } = Astro.props;
 const ui = messages[lang];
 const copy = newsCopy[lang];
 const dateFormat = new Intl.DateTimeFormat(lang, {
@@ -32,5 +33,6 @@ const dateFormat = new Intl.DateTimeFormat(lang, {
       {copy.updated} <time datetime={updatedDate}>{dateFormat.format(new Date(updatedDate))}</time>
     </span>
   )}
-  {preview && <span class="news-publication">{post.publication === 'draft' ? ui.draft : ui.candidate}</span>}
+  {preview && <span>{post.publication === 'draft' ? ui.draft : ui.candidate}</span>}
+  {gameTitle && <span>{gameTitle}</span>}
 </p>

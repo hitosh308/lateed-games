@@ -35,7 +35,7 @@ const newsPath = routePath(lang, 'news');
 const breadcrumbs = [
   { label: ui.home, href: routePath(lang, 'home') },
   { label: ui.news, href: newsPath },
-  { label: title },
+  { label: post ? ui.postType[post.type] : title },
 ];
 ---
 
@@ -55,30 +55,26 @@ const breadcrumbs = [
         <header class="news-heading">
           <PostMeta lang={lang} post={post} preview={content.options.mode === 'preview'} detail updatedDate={post.updatedDate} />
           <h1>{title}</h1>
+          {game && <p class="news-article-game">{copy.relatedGame}{lang === 'ja' ? '：' : ': '}{game.title}</p>}
         </header>
         {post.image && <MediaFrame lang={lang} media={post.image} priority />}
         <div class="news-body prose-body"><Content /></div>
-        {(game || post.related.length > 0) && (
-          <aside class="news-related">
-            {game && (
-              <section aria-labelledby="related-game-heading">
-                <h2 id="related-game-heading">{copy.relatedGame}</h2>
-                <p><a href={game.detailPath}>{game.title}</a></p>
-              </section>
-            )}
-            {post.related.length > 0 && (
-              <section aria-labelledby="related-news-heading">
-                <h2 id="related-news-heading">{ui.relatedPosts}</h2>
-                <ul role="list">
-                  {post.related.map((related) => (
-                    <li>
-                      <PostMeta lang={lang} post={related} preview={content.options.mode === 'preview'} />
-                      <a href={related.detailPath}>{related.title}</a>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            )}
+        {game && (
+          <a class="news-game-link link-button" href={game.detailPath}>
+            {copy.viewGame}<span aria-hidden="true">→</span>
+          </a>
+        )}
+        {post.related.length > 0 && (
+          <aside class="news-related" aria-labelledby="related-news-heading">
+            <h2 id="related-news-heading">{ui.relatedPosts}</h2>
+            <ul role="list">
+              {post.related.map((related) => (
+                <li>
+                  <PostMeta lang={lang} post={related} preview={content.options.mode === 'preview'} />
+                  <a href={related.detailPath}>{related.title}</a>
+                </li>
+              ))}
+            </ul>
           </aside>
         )}
         <footer class="news-back"><LinkButton href={newsPath} label={ui.backToNews} variant="secondary" /></footer>

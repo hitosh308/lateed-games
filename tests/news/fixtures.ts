@@ -35,7 +35,7 @@ const articles: Fixture[] = [
   {
     slug: 'fixture-announcement',
     type: 'announcement',
-    publishDate: '2026-06-12',
+    publishDate: '2026-06-17',
     titles: { ja: 'テスト記事：お知らせ' },
     ready: true,
   },
@@ -46,7 +46,10 @@ const articles: Fixture[] = [
     updatedDate: '2026-06-16',
     gameSlug: fixtureGame,
     featuredImage: 'news-fixture',
-    titles: { ja: 'テスト記事：アップデート', en: 'Test article: Update' },
+    titles: {
+      ja: 'テスト記事：制作中の作品のアップデート',
+      en: 'Test article: A development update for the upcoming game',
+    },
   },
 ];
 
@@ -116,7 +119,7 @@ export async function buildNewsFixture(dir: string, populated: boolean) {
       ...process.env,
       ASTRO_TELEMETRY_DISABLED: '1',
       SITE_BUILD_MODE: 'preview',
-      SITE_BUILD_DATE: '2026-06-16',
+      SITE_BUILD_DATE: '2026-06-18',
     },
   });
 }

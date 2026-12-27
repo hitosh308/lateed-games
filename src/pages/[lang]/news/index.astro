@@ -1,10 +1,11 @@
 ---
 import type { GetStaticPaths } from 'astro';
+import { newsCopy } from '../../../components/news/copy';
 import NewsList from '../../../components/news/NewsList.astro';
 import Breadcrumbs from '../../../components/shared/Breadcrumbs.astro';
 import { languages, messages } from '../../../i18n';
 import SiteLayout from '../../../layouts/SiteLayout.astro';
-import { getPosts, loadSiteContent } from '../../../lib/content';
+import { getGames, getPosts, loadSiteContent } from '../../../lib/content';
 import { routePath } from '../../../lib/routing';
 import { makePageMeta } from '../../../lib/seo';
 import '../../../components/news/news.css';
@@ -22,7 +23,9 @@ const breadcrumbs = [{ label: ui.home, href: routePath(lang, 'home') }, { label:
     <Breadcrumbs lang={lang} items={breadcrumbs} />
     <header class="news-heading">
       <h1>{ui.news}</h1>
+      <p>{newsCopy[lang].intro}</p>
     </header>
-    <NewsList lang={lang} posts={getPosts(lang, content)} preview={content.options.mode === 'preview'} />
+    <NewsList lang={lang} posts={getPosts(lang, content)} games={getGames(lang, content)}
+      siteName={content.settings.siteName} preview={content.options.mode === 'preview'} />
   </div>
 </SiteLayout>

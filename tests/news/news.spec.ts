@@ -32,12 +32,12 @@ test.describe('News with sample articles', () => {
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('お知らせ');
     const titles = page.locator('.news-items h2');
     await expect(titles).toHaveText([
-      'テスト記事：アップデート',
       'テスト記事：お知らせ',
+      'テスト記事：制作中の作品のアップデート',
       'テスト記事：開発日誌 A',
       'テスト記事：開発日誌 B',
     ]);
-    await expect(page.locator('.news-items time').first()).toHaveAttribute('datetime', '2026-06-15');
+    await expect(page.locator('.news-items time').first()).toHaveAttribute('datetime', '2026-06-17');
 
     const filters = page.getByRole('group', { name: 'カテゴリで絞り込む' });
     await filters.getByText('開発日誌', { exact: true }).click();
@@ -45,7 +45,7 @@ test.describe('News with sample articles', () => {
     await expect(titles.filter({ visible: true })).toHaveText(['テスト記事：開発日誌 A', 'テスト記事：開発日誌 B']);
     await page.keyboard.press('ArrowRight');
     await expect(filters.getByRole('radio', { name: 'アップデート' })).toBeChecked();
-    await expect(titles.filter({ visible: true })).toHaveText(['テスト記事：アップデート']);
+    await expect(titles.filter({ visible: true })).toHaveText(['テスト記事：制作中の作品のアップデート']);
     await filters.getByText('お知らせ', { exact: true }).click();
     await expect(titles.filter({ visible: true })).toHaveText(['テスト記事：お知らせ']);
     await filters.getByText('すべて', { exact: true }).click();
@@ -55,7 +55,7 @@ test.describe('News with sample articles', () => {
     await expect(page).toHaveURL(url('/en/news/'));
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
     await expect(titles).toHaveText([
-      'Test article: Update',
+      'Test article: A development update for the upcoming game',
       'Test article: Development log A',
       'Test article: Development log B',
     ]);
@@ -72,8 +72,7 @@ test.describe('News with sample articles', () => {
       await page.setViewportSize({ width, height: 820 });
       await page.goto(url(`/${lang}/news/`));
       expect(await page.locator('html').evaluate((html) => html.scrollWidth)).toBe(width);
-      const first = page.locator('.news-items h2 a').first();
-      await first.click();
+      await page.locator('.news-items h2 a[href$="/fixture-update/"]').click();
       await expect(page).toHaveURL(url(`/${lang}/news/fixture-update/`));
       await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
       await expect(page.locator('article time')).toHaveCount(4);
@@ -83,7 +82,8 @@ test.describe('News with sample articles', () => {
       await expect(page.getByRole('heading', { name: lang === 'ja' ? '確認項目' : 'What to check' })).toBeVisible();
       expect(await page.locator('html').evaluate((html) => html.scrollWidth)).toBe(width);
 
-      const game = page.locator('aside').getByRole('link', { name: 'THE LAST WORLD' });
+      await expect(page.locator('.news-article-game')).toContainText('THE LAST WORLD');
+      const game = page.getByRole('link', { name: lang === 'ja' ? '作品を見る' : 'View game', exact: true });
       await game.click();
       await expect(page).toHaveURL(url(`/${lang}/games/the-last-world/`));
       await page.goBack();
@@ -101,7 +101,7 @@ test.describe('News with sample articles', () => {
     await page.goto(url('/en/news/fixture-update/'));
     await page.getByRole('link', { name: '日本語' }).click();
     await expect(page).toHaveURL(url('/ja/news/fixture-update/'));
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('テスト記事：アップデート');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('テスト記事：制作中の作品のアップデート');
   });
 
   test('shows the untranslated notice with source and list links and no indexable SEO', async ({ page }) => {
@@ -129,7 +129,7 @@ test.describe('News with sample articles', () => {
       const page = await context.newPage();
       await page.goto(url('/en/news/'));
       await expect(page.getByRole('group', { name: 'Filter by category' })).toHaveCount(0);
-      await page.getByRole('link', { name: 'Test article: Update' }).click();
+      await page.getByRole('link', { name: 'Test article: A development update for the upcoming game' }).click();
       await expect(page).toHaveURL(url('/en/news/fixture-update/'));
     } finally {
       await context.close();

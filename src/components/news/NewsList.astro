@@ -1,19 +1,21 @@
 ---
 import { messages, type Language } from '../../i18n';
-import type { PostSummary } from '../../lib/content/views';
-import MediaFrame from '../shared/MediaFrame.astro';
+import type { GameSummary, PostSummary } from '../../lib/content/views';
 import { newsCopy } from './copy';
 import PostMeta from './PostMeta.astro';
 
 interface Props {
   lang: Language;
   posts: readonly PostSummary[];
+  games: readonly GameSummary[];
+  siteName: string;
   preview: boolean;
 }
 
-const { lang, posts, preview } = Astro.props;
+const { lang, posts, games, siteName, preview } = Astro.props;
 const ui = messages[lang];
 const copy = newsCopy[lang];
+const gameTitles = new Map(games.map(({ slug, title }) => [slug, title]));
 const filters = [
   { value: 'all', label: copy.all },
   ...Object.entries(ui.postType).map(([value, label]) => ({ value, label })),
@@ -36,13 +38,21 @@ const filters = [
     {posts.length ? (
       <ul class="news-items" role="list" data-news-items>
         {posts.map((post) => (
-          <li class:list={['news-item', post.image && 'news-item-with-image']} data-news-type={post.type}>
+          <li class:list={['news-item', (post.image || preview) && 'news-item-with-thumbnail']} data-news-type={post.type}>
+            {post.image ? (
+              <figure class="news-thumbnail">
+                <img src={post.image.path} width={post.image.width} height={post.image.height}
+                  alt={post.image.alt} loading="lazy" decoding="async" />
+                {post.image.kind === 'concept' && <figcaption>{copy.conceptThumbnail}</figcaption>}
+              </figure>
+            ) : preview && <div class="news-thumbnail news-thumbnail-placeholder" aria-hidden="true">{siteName}</div>}
             <div class="news-item-copy">
-              <PostMeta lang={lang} post={post} preview={preview} />
+              <PostMeta lang={lang} post={post} preview={preview}
+                gameTitle={post.gameRef ? gameTitles.get(post.gameRef) : undefined} />
               <h2><a href={post.detailPath}>{post.title}</a></h2>
               <p>{post.excerpt}</p>
             </div>
-            {post.image && <MediaFrame lang={lang} media={post.image} />}
+            <span class="news-item-arrow" aria-hidden="true">→</span>
           </li>
         ))}
       </ul>
