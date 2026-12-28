@@ -114,7 +114,9 @@ export async function mockGitHub() {
       return { sha };
     }
     if (method === 'POST' && route === '/git/refs' && body.ref.startsWith('refs/heads/cms/') && commits.has(body.sha)) {
-      branches.set(body.ref.slice('refs/heads/'.length), body.sha);
+      const ref = body.ref.slice('refs/heads/'.length);
+      if (branches.has(ref)) return { errorStatus: 422, message: 'Reference already exists' };
+      branches.set(ref, body.sha);
       return { ref: body.ref, object: { sha: body.sha } };
     }
     if (method === 'PATCH' && route.startsWith('/git/refs/heads/cms/') && commits.has(body.sha)) {
@@ -147,6 +149,10 @@ export async function mockGitHub() {
   }
 
   return {
+    seedMain(path: string, raw: string) {
+      if (pulls.length || main.some(file => file.path === path)) throw new Error('Expected a new fixture path before saving');
+      main.push({ path, type: 'blob', sha: blob(Buffer.from(raw).toString('base64')) });
+    },
     authorizedUrl: undefined as URL | undefined, apiCalls, writes, pulls, raw,
     files(ref: string) {
       return commits.get(ref)?.filter(file => main.find(original => original.path === file.path)?.sha !== file.sha)

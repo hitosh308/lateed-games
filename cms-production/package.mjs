@@ -36,6 +36,12 @@ if(e.get("name")==="posts"){
   }
 }
 i||(i=r[0],console.warn`;
+const collectionLocaleFilter = 'q_(e)?Jk(e,$_(e)):Qk(e)';
+const listBothPostLocales = 'q_(e)?Jk(e,$_(e),e.get("name")==="posts"?"(?:ja|en)":void 0):Qk(e)';
+const entryTitle = 'return o||"title"===i?o:r.getIn(y_("title"))';
+const titleWithEnglishFallback = 'return (o||"title"===i?o:r.getIn(y_("title"))) || (e.get("name")==="posts"?t.getIn(["i18n","en","data","title"]):void 0)';
+const workflowBranch = 'async createBranchAndPullRequest(e,t,n){return await this.createBranch(e,t),this.createPR(n,e)}';
+const createWorkflowRef = 'async createBranchAndPullRequest(e,t,n){return await this.createRef("heads",e,t),this.createPR(n,e)}';
 const workflowFailure = 'case Kv:return e.setIn(["entities",`${t.payload.collection}.${t.payload.slug}`,"isPersisting"],!1);';
 const clearWorkflowPlaceholder = `case Kv:{
   const path=["entities",t.payload.collection+"."+t.payload.slug];
@@ -49,7 +55,10 @@ export async function stageCms(destination) {
   const source = bundle.toString('utf8');
   if (
     createHash('sha256').update(bundle).digest('hex') !== decapIntegrity
-    || [localAuth, handshake, reply, workflowFailure, localeSerialization, localeFallback].some(fragment => source.split(fragment).length !== 2)
+    || [
+      localAuth, handshake, reply, workflowFailure, localeSerialization, localeFallback,
+      collectionLocaleFilter, entryTitle, workflowBranch,
+    ].some(fragment => source.split(fragment).length !== 2)
   ) {
     throw new Error('Expected the reviewed Decap 3.20.0 distribution and patch locations.');
   }
@@ -94,11 +103,15 @@ export async function stageCms(destination) {
     .replace(handshake, 'r.source===this.authWindow&&' + handshake)
     .replace(reply, 'if(r.source===this.authWindow&&typeof r.data==="string"&&' + reply.slice(3));
   // A failed first save must not leave a placeholder mistaken for a remote workflow branch.
-  // Keep a single-language news entry in its own file, while exposing shared fields in the Japanese pane.
+  // List, label and edit single-language news without creating an empty translation.
+  // A new workflow PR must claim a fresh ref atomically, even after a successful slug check.
   await writeFile(join(outputVendor, 'decap-cms.js'), productionBundle
     .replace(workflowFailure, clearWorkflowPlaceholder)
     .replace(localeFallback, singleLanguagePost)
-    .replace(localeSerialization, omitEmptyLocale));
+    .replace(localeSerialization, omitEmptyLocale)
+    .replace(collectionLocaleFilter, listBothPostLocales)
+    .replace(entryTitle, titleWithEnglishFallback)
+    .replace(workflowBranch, createWorkflowRef));
   for (const file of await readdir(vendor)) {
     if (/^(?:\d+\.decap-cms\.js(?:\.LICENSE\.txt)?|decap-cms\.js\.LICENSE\.txt|[a-f0-9]+\.wasm)$/.test(file)) {
       await copyFile(join(vendor, file), join(outputVendor, file));

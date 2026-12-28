@@ -84,6 +84,8 @@ function markdownData(collection, record, locale, assets) {
     throw new Error(`${locale} — 本文は必須です（32,000文字まで）。`);
   }
   const result = { ...validated, body };
+  // Keep the site's default when the optional field was absent from the entry.
+  if (collection === 'games' && normalized.demoApproved === undefined) delete result.demoApproved;
   if (new TextEncoder().encode(markdownFormat.toFile(result)).byteLength > 128 * 1024) {
     throw new Error(`${locale} — Markdown は128 KiBまでです。`);
   }
@@ -106,16 +108,24 @@ async function saveMarkdown(entry, collection, data) {
   const enPath = ['i18n', 'en', 'data'];
   const enData = entry.getIn(enPath)?.toJS() ?? {};
   const isPost = collection === 'posts';
-  const isTranslationPresent = (locale, record) => !!entry.get('i18nLocales')?.includes(locale)
+  const savedLocales = entry.get('i18nLocales');
+  const isTranslationPresent = (locale, record) => !!savedLocales?.includes(locale)
     || record.localeReady === true
     || ['title', 'excerpt', 'seo', 'body'].some(field => !emptyObject(record[field]));
   const hasJapanese = !isPost || isTranslationPresent('ja', data);
   const hasEnglish = !isPost || isTranslationPresent('en', enData);
   if (!hasJapanese && !hasEnglish) throw new Error('ニュースは少なくとも一方の言語を入力してください。');
 
-  const ja = hasJapanese ? markdownData(collection, data, 'ja', approved) : null;
+  const validateLocale = (locale, record) => {
+    if (isPost && !savedLocales?.includes(locale) && record.localeReady === undefined) {
+      // Decap does not apply widget defaults to a newly filled locale on an existing entry.
+      record = { ...record, localeReady: false };
+    }
+    return markdownData(collection, record, locale, approved);
+  };
+  const ja = hasJapanese ? validateLocale('ja', data) : null;
   for (const field of sharedFields[collection] ?? []) enData[field] = (ja ?? data)[field];
-  const en = hasEnglish ? markdownData(collection, enData, 'en', approved) : null;
+  const en = hasEnglish ? validateLocale('en', enData) : null;
   const post = ja ?? en;
   if (isPost && post.important && post.publication === 'ready' && (!ja?.localeReady || !en?.localeReady)) {
     throw new Error('公開候補の重要告知には日英両方の掲載承認が必要です。');

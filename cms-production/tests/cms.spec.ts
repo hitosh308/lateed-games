@@ -7,7 +7,8 @@ import { createServer } from 'node:https';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stageCms } from '../package.mjs';
-import { mockGitHub, rawPrefix } from './github-api.ts';
+import { mockGitHub, rawPrefix, repository } from './github-api.ts';
+import { isolatedPreview } from './preview.ts';
 import { parseFrontmatter } from 'astro/markdown';
 import { faqSchema, gameSchema, gameShared, legalSchema, mediaSchema, postSchema, postShared, settingsSchema } from '../../src/lib/content/schema.ts';
 
@@ -48,8 +49,13 @@ const test = base.extend<{
   php: { port: number; credentials: string };
   cms: MockBrowser;
   denyGitHub: boolean;
+  preview: Awaited<ReturnType<typeof isolatedPreview>>;
 }>({
   denyGitHub: [false, { option: true }],
+  preview: async ({}, use, testInfo) => {
+    testInfo.setTimeout(90_000);
+    await use(await isolatedPreview(testInfo.outputPath('preview')));
+  },
   cms: async ({ php, denyGitHub }, use, testInfo) => {
     const key = testInfo.outputPath('localhost.key');
     const cert = testInfo.outputPath('localhost.crt');
@@ -102,7 +108,8 @@ const test = base.extend<{
             const input = Buffer.concat(chunks).toString();
             result = github.write(request.method!, url, input);
           }
-          response.writeHead(result === undefined ? 404 : 200, headers).end(JSON.stringify(result ?? { message: 'Not Found' }));
+          const status = result && 'errorStatus' in result ? result.errorStatus ?? 200 : result === undefined ? 404 : 200;
+          response.writeHead(status, headers).end(JSON.stringify(result ?? { message: 'Not Found' }));
         } else if (host === 'raw.githubusercontent.com' && url.pathname.startsWith(rawPrefix)) {
           const raw = github.raw(url.pathname.slice(rawPrefix.length));
           response.writeHead(raw === undefined ? 404 : 200, {
@@ -271,7 +278,7 @@ async function save(page: Page, github: MockBrowser['github'], collection: strin
   return pull;
 }
 
-test('creates bilingual news and moves its PR to review', async ({ cms: { page, github } }) => {
+test('creates bilingual news and moves its PR to review', async ({ cms: { page, github }, preview }) => {
   await signIn(page);
   await capture(page, '01-collections');
   await page.getByTestId('posts').click();
@@ -288,6 +295,7 @@ test('creates bilingual news and moves its PR to review', async ({ cms: { page, 
   await page.getByLabel(/^SEO タイトル/).last().fill('English news');
   await page.getByLabel(/^SEO 説明/).last().fill('English search description');
   await page.getByLabel(/^本文（/).last().fill('## News\n\nThe article body.');
+  for (const field of await page.getByLabel(/^この言語の公開承認/).all()) await field.click();
   await capture(page, '02-bilingual-news');
 
   const pull = await save(page, github, 'posts', 'isolated-news');
@@ -309,6 +317,11 @@ test('creates bilingual news and moves its PR to review', async ({ cms: { page, 
   await page.getByRole('link', { name: 'ワークフロー' }).click();
   await expect(page.getByText('日本語のお知らせ')).toBeVisible();
   await capture(page, '03-editorial-workflow');
+
+  await preview.apply(github, pull.head.sha);
+  await preview.build();
+  expect(await preview.page('ja/news/isolated-news')).toContain('日本語のお知らせ');
+  expect(await preview.page('en/news/isolated-news')).toContain('The article body.');
 });
 
 async function fillLocalized(page: Page, index: number, title: string) {
@@ -318,7 +331,7 @@ async function fillLocalized(page: Page, index: number, title: string) {
   await page.getByLabel(/^本文（/).nth(index).fill(`## ${title}\n\n${title}`);
 }
 
-test('rejects invalid Markdown data and creates and updates games with stable bilingual paths', async ({ cms: { page, github } }) => {
+test('rejects invalid and duplicate slugs and preserves unedited game fields', async ({ cms: { page, github }, preview }) => {
   await signIn(page);
   await page.getByRole('link', { name: /作品.*エントリを作成/ }).click();
   await page.getByLabel(/URL スラッグ/).first().fill('Invalid slug');
@@ -330,6 +343,12 @@ test('rejects invalid Markdown data and creates and updates games with stable bi
   await page.getByRole('button', { name: '保存', exact: true }).click();
   await expect(page.getByText(/URL スラッグは英小文字/)).toBeVisible();
   expect(github.writes).toEqual([]);
+  await page.getByLabel(/URL スラッグ/).first().fill('the-last-world');
+  await page.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'An entry already exists' })).toContainText('the-last-world.md');
+  expect(github.writes).toEqual([]);
+  expect(github.pulls).toHaveLength(0);
+
   await page.getByLabel(/URL スラッグ/).first().fill('isolated-game');
   const created = await save(page, github, 'games', 'isolated-game');
   const record = (lang: string, slug: string, sha: string) =>
@@ -368,9 +387,24 @@ test('rejects invalid Markdown data and creates and updates games with stable bi
   expect(ja.sortOrder).toBe(12);
   expect(ja.heroAsset).toBe('tlw-astera');
   expect(en.title).toBe('English game revised');
+  for (const lang of ['ja', 'en']) {
+    const path = `src/content/games/${lang}/the-last-world.md`;
+    const original = parseFrontmatter(github.raw(path)!);
+    const saved = parseFrontmatter(github.raw(path, updated.head.sha)!);
+    expect(saved.content).toBe(original.content);
+    expect(saved.frontmatter).toEqual({
+      ...original.frontmatter, sortOrder: 12, heroAsset: 'tlw-astera',
+      ...(lang === 'en' && { title: 'English game revised' }),
+    });
+  }
+
+  await preview.apply(github, created.head.sha, updated.head.sha);
+  await preview.build();
+  expect(await preview.page('en/games/the-last-world')).toContain('English game revised');
+  expect(await preview.page('ja/games/isolated-game')).toContain('作品の日本語');
 });
 
-test('saves site and contact JSON and rejects an invalid contact state', async ({ cms: { page, github } }) => {
+test('saves site and contact JSON and rejects an invalid contact state', async ({ cms: { page, github }, preview }) => {
   await signIn(page);
   await page.getByTestId('settings').click();
   await page.getByRole('link', { name: 'サイト設定・問い合わせ先', exact: true })
@@ -386,12 +420,21 @@ test('saves site and contact JSON and rejects an invalid contact state', async (
   await page.getByLabel(/^Web 承認番号/).fill('ISOLATED-APPROVAL');
   await capture(page, '04-site-contact');
   const pull = await save(page, github, 'settings', 'site');
-  const result = settingsSchema.parse(JSON.parse(github.raw('src/content/settings/site.json', pull.head.sha)!));
-  expect(result.brandIntro).toEqual({ ja: '日本語の紹介', en: 'English introduction' });
-  expect(result.contact).toEqual({ state: 'available', email: 'owner@example.invalid', webApprovalRef: 'ISOLATED-APPROVAL' });
+  const path = 'src/content/settings/site.json';
+  const result = settingsSchema.parse(JSON.parse(github.raw(path, pull.head.sha)!));
+  expect(result).toEqual({
+    ...JSON.parse(github.raw(path)!),
+    brandIntro: { ja: '日本語の紹介', en: 'English introduction' },
+    contact: { state: 'available', email: 'owner@example.invalid', webApprovalRef: 'ISOLATED-APPROVAL' },
+  });
+
+  await preview.apply(github, pull.head.sha);
+  await preview.build();
+  expect(await preview.page('ja')).toContain('日本語の紹介');
+  expect(await preview.page('en/support')).toContain('mailto:owner@example.invalid');
 });
 
-test('saves FAQ JSON and creates privacy at the fixed bilingual filenames', async ({ cms: { page, github } }) => {
+test('saves FAQ JSON and creates privacy at the fixed bilingual filenames', async ({ cms: { page, github }, preview }) => {
   await signIn(page);
   await page.getByTestId('faq').click();
   await page.getByRole('link', { name: 'FAQ 一覧' }).click();
@@ -413,6 +456,9 @@ test('saves FAQ JSON and creates privacy at the fixed bilingual filenames', asyn
   for (const [index, title] of ['プライバシー', 'Privacy'].entries()) {
     await fillLocalized(page, index, title);
     await page.getByLabel(/^改定日（/).nth(index).fill('2026-01-01');
+    await page.getByRole('combobox', { name: '公開候補', exact: true }).nth(index).click();
+    await page.getByRole('option', { name: 'ready', exact: true }).click();
+    await page.getByLabel(/^Web 承認番号/).nth(index).fill('ISOLATED-APPROVAL');
   }
   await capture(page, '06-privacy');
   const legal = await save(page, github, 'legal', 'privacy');
@@ -420,9 +466,15 @@ test('saves FAQ JSON and creates privacy at the fixed bilingual filenames', asyn
   expect(github.files(legal.head.sha)).toEqual(files);
   expect(files.map(path => legalSchema.parse(parseFrontmatter(github.raw(path, legal.head.sha)!).frontmatter).title))
     .toEqual(['Privacy', 'プライバシー']);
+
+  await preview.apply(github, faq.head.sha, legal.head.sha);
+  await preview.build();
+  expect(await preview.page('en/support')).toContain('Question');
+  expect(await preview.page('ja/support')).toContain('回答');
+  expect(await preview.page('en/privacy')).toContain('<h2 id="privacy">Privacy</h2>');
 });
 
-test('only edits text in the approved media registry and exposes no upload controls', async ({ cms: { page, github } }) => {
+test('only edits text in the approved media registry and exposes no upload controls', async ({ cms: { page, github }, preview }) => {
   await signIn(page);
   await expect(page.getByRole('button', { name: /メディア|アップロード/ })).toHaveCount(0);
   await page.getByTestId('media').click();
@@ -449,6 +501,10 @@ test('only edits text in the approved media registry and exposes no upload contr
   initial.items[0]!.caption = { ja: 'ロゴのキャプション', en: 'Logo caption' };
   initial.items[0]!.alt = { ja: 'ロゴ', en: 'Logo' };
   expect(mediaSchema.parse(JSON.parse(github.raw(path, pull.head.sha)!))).toEqual(initial);
+
+  await preview.apply(github, pull.head.sha);
+  await preview.build();
+  expect(await preview.page('en')).toContain('alt="Logo"');
 });
 
 for (const [index, lang] of ['ja', 'en'].entries()) {
@@ -482,3 +538,118 @@ for (const [index, lang] of ['ja', 'en'].entries()) {
     expect(github.pulls).toHaveLength(1);
   });
 }
+
+test('rejects missing approval before saving and rejects invalid saved links and game references in preview', async ({
+  cms: { page, github }, preview,
+}) => {
+  const slug = 'isolated-validation';
+  await signIn(page);
+  await page.getByTestId('posts').click();
+  await page.getByRole('link', { name: /ニュース.*エントリを作成/ }).click();
+  await page.getByLabel(/URL スラッグ/).first().fill(slug);
+  await page.getByLabel(/^公開日（/).first().fill('2026-01-01');
+  await fillLocalized(page, 0, '検証用のお知らせ');
+  await page.getByLabel(/^概要/).first().fill('検証用の概要');
+  await page.getByLabel(/^この言語の公開承認/).first().click();
+  await page.getByRole('combobox', { name: '公開候補', exact: true }).first().click();
+  await page.getByRole('option', { name: 'ready', exact: true }).click();
+  await page.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'ready には Web 承認番号が必要です' })).toBeVisible();
+  expect(github.writes).toEqual([]);
+
+  await page.getByLabel(/^Web 承認番号/).first().fill('ISOLATED-APPROVAL');
+  const body = page.getByLabel(/^本文（/).first();
+  await body.fill('[範囲外](https://example.invalid/)');
+  const pull = await save(page, github, 'posts', slug);
+  await preview.apply(github, pull.head.sha);
+  await expect(preview.build()).rejects.toThrow('Markdown link is outside the URL allowlist');
+
+  await expect(page.getByRole('button', { name: /ステータス.*下書き/ })).toBeVisible();
+  await body.fill('[関連作品](/ja/games/the-last-world/)');
+  const game = page.getByLabel(/^関連作品スラッグ/).first();
+  await game.fill('missing-isolated-game');
+  let previous = pull.head.sha;
+  await page.getByRole('button', { name: '保存', exact: true }).click();
+  await expect.poll(() => pull.head.sha).not.toBe(previous);
+  await preview.apply(github, pull.head.sha);
+  await expect(preview.build()).rejects.toThrow('game missing-isolated-game is missing or ineligible');
+
+  previous = pull.head.sha;
+  await game.press('ControlOrMeta+a');
+  await game.press('Backspace');
+  await expect(game).toBeEmpty();
+  await game.fill('the-last-world');
+  await expect(game).toHaveValue('the-last-world');
+  await page.getByRole('button', { name: '保存', exact: true }).click();
+  await expect.poll(() => pull.head.sha).not.toBe(previous);
+  await preview.apply(github, pull.head.sha);
+  await preview.build();
+  expect(await preview.page(`ja/news/${slug}`)).toContain('href="/ja/games/the-last-world/"');
+});
+
+for (const [sourceIndex, sourceLang] of ['ja', 'en'].entries()) {
+  test(`adds a translation to existing ${sourceLang}-only news and preserves the source`, async ({ cms: { page, github } }) => {
+    const slug = 'existing-single-language';
+    const sourcePath = `src/content/posts/${sourceLang}/${slug}.md`;
+    const raw = await readFile(new URL('../../tests/fixtures/preview-article.md', import.meta.url), 'utf8');
+    const source = raw.replace('important: false\n', [
+      'important: false', 'publishDate: "2026-01-01"', 'gameSlug: the-last-world', 'featuredImage: tlw-astera', '',
+    ].join('\n')).replace('/en/news/', `/${sourceLang}/news/`);
+    github.seedMain(sourcePath, source);
+
+    await signIn(page);
+    await page.getByTestId('posts').click();
+    const sourceEntry = page.locator(`a[href="#/collections/posts/entries/${slug}"]`);
+    const original = parseFrontmatter(source);
+    await expect(sourceEntry).toHaveText(String(original.frontmatter.title));
+    await sourceEntry.click();
+    await expect(page.getByLabel(/^タイトル/).nth(sourceIndex)).toHaveValue(String(original.frontmatter.title));
+    await expect(page.getByLabel(/^タイトル/).nth(1 - sourceIndex)).toBeEmpty();
+    await expect(page.getByLabel(/^関連作品スラッグ/).first()).toHaveValue('the-last-world');
+
+    const translated = sourceLang === 'ja' ? 'English translation' : '日本語訳';
+    const translationLang = sourceLang === 'ja' ? 'en' : 'ja';
+    const translationPath = `src/content/posts/${translationLang}/${slug}.md`;
+    await fillLocalized(page, 1 - sourceIndex, translated);
+    await page.getByLabel(/^概要/).nth(1 - sourceIndex).fill(translated);
+    const pull = await save(page, github, 'posts', slug);
+    const savedSource = parseFrontmatter(github.raw(sourcePath, pull.head.sha)!);
+    expect(savedSource.frontmatter).toEqual(original.frontmatter);
+    expect(savedSource.content).toBe(original.content);
+    const savedTranslation = postSchema.parse(parseFrontmatter(github.raw(translationPath, pull.head.sha)!).frontmatter);
+    expect(savedTranslation.title).toBe(translated);
+    expect(savedTranslation.localeReady).toBe(false);
+    expect(postShared.strip().parse(savedTranslation)).toEqual(postShared.strip().parse(savedSource.frontmatter));
+  });
+}
+
+test('an occupied workflow ref is not overwritten when the slug check misses a concurrent save', async ({
+  cms: { page, github },
+}) => {
+  const slug = 'isolated-shared-slug';
+  const path = `src/content/posts/ja/${slug}.md`;
+  const startDraft = async (title: string) => {
+    await signIn(page);
+    await page.getByTestId('posts').click();
+    await page.getByRole('link', { name: /ニュース.*エントリを作成/ }).click();
+    await page.getByLabel(/URL スラッグ/).first().fill(slug);
+    await fillLocalized(page, 0, title);
+    await page.getByLabel(/^概要/).first().fill(title);
+  };
+  await startDraft('Original draft');
+  const pull = await save(page, github, 'posts', slug);
+  const firstSha = pull.head.sha;
+
+  // A second editor's preflight can complete just before the first writer's ref is visible.
+  await page.route(url => url.hostname === 'api.github.com' && url.pathname === repository + '/pulls', route =>
+    route.request().method() === 'GET'
+      ? route.fulfill({ json: [], headers: { 'Access-Control-Allow-Origin': origin } })
+      : route.continue());
+  await startDraft('Competing draft');
+  await page.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Reference already exists' })).toBeVisible();
+  expect(github.pulls).toHaveLength(1);
+  expect(pull.head.sha).toBe(firstSha);
+  expect(parseFrontmatter(github.raw(path, pull.head.sha)!).frontmatter.title).toBe('Original draft');
+  expect(github.writes.filter(write => write.startsWith('PATCH'))).toEqual([]);
+});
