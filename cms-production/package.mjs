@@ -4,6 +4,8 @@ import { constants } from 'node:fs';
 import { chmod, copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { build } from 'vite';
+import { parse, stringify } from 'yaml';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const decapIntegrity = '4dee00f3b9dac859ad589cdfe7a821eb38e7f6dc8ffd0da7b21e6a0ef248b4d8';
@@ -12,15 +14,44 @@ const memoryAuth = 'user=null;retrieve(){return this.user}store(user){this.user=
 const handshake = 'r.data==="authorizing:"+e.provider&&r.origin===this.base_origin';
 const reply = 'if(r.origin===this.base_origin){if(0===r.data.indexOf("authorization:"';
 
+const localeSerialization = 'raw:c.get("data")?r(c):""';
+const omitEmptyLocale = 'raw:c.get("data")&&!c.getIn(["data","__lateedOmitLocale"])?r(c):""';
+const localeFallback = 'let i=r.find(e=>e.locale===n);i||(i=r[0],console.warn';
+const singleLanguagePost = `let i=r.find(e=>e.locale===n);
+if(e.get("name")==="posts"){
+  const english=r.find(entry=>entry.locale==="en");
+  if(!i?.value.raw&&english?.value.raw){
+    const data={};
+    e.get("fields").forEach(field=>{
+      const key=field.get("name");
+      if(field.get(j_)===z_.DUPLICATE&&Object.hasOwn(english.value.data,key)){
+        data[key]=english.value.data[key];
+      }
+    });
+    const path=Z_(t,english.value.path,english.locale,e.get("folder"));
+    i={locale:n,value:{...english.value,path,data,raw:""}};
+    r=r.filter(entry=>entry.locale!==n);
+  }else if(i&&!english){
+    r=[...r,{locale:"en",value:{...i.value,data:{},raw:""}}];
+  }
+}
+i||(i=r[0],console.warn`;
+const workflowFailure = 'case Kv:return e.setIn(["entities",`${t.payload.collection}.${t.payload.slug}`,"isPersisting"],!1);';
+const clearWorkflowPlaceholder = `case Kv:{
+  const path=["entities",t.payload.collection+"."+t.payload.slug];
+  const entry=e.getIn(path)?.delete("isPersisting");
+  return entry?.size ? e.setIn(path,entry) : e.deleteIn(path);
+}`;
+
 export async function stageCms(destination) {
   const vendor = join(root, 'cms-prototype/node_modules/decap-cms/dist');
   const bundle = await readFile(join(vendor, 'decap-cms.js'));
   const source = bundle.toString('utf8');
   if (
     createHash('sha256').update(bundle).digest('hex') !== decapIntegrity
-    || [localAuth, handshake, reply].some(fragment => source.split(fragment).length !== 2)
+    || [localAuth, handshake, reply, workflowFailure, localeSerialization, localeFallback].some(fragment => source.split(fragment).length !== 2)
   ) {
-    throw new Error('Expected the reviewed Decap 3.20.0 distribution and authentication code.');
+    throw new Error('Expected the reviewed Decap 3.20.0 distribution and patch locations.');
   }
 
   const web = join(destination, 'webroot');
@@ -35,14 +66,39 @@ export async function stageCms(destination) {
   await mkdir(privateDir, { mode: 0o700 });
   await mkdir(join(privateDir, 'sessions'), { mode: 0o700 });
 
-  for (const file of ['.htaccess', 'index.html', 'config.yml', 'status.js']) {
+  for (const file of ['.htaccess', 'index.html']) {
     await copyFile(join(sources, 'admin', file), join(admin, file));
   }
+  // Expand YAML merges so Decap receives ordinary collection and widget objects.
+  const config = parse(await readFile(join(sources, 'admin/config.yml'), 'utf8'), { merge: true });
+  await writeFile(join(admin, 'config.yml'), stringify(config, { aliasDuplicateObjects: false }));
+  await build({
+    root,
+    configFile: false,
+    logLevel: 'warn',
+    build: {
+      outDir: admin,
+      emptyOutDir: false,
+      copyPublicDir: false,
+      lib: {
+        entry: join(sources, 'admin/editor.js'),
+        name: 'LateedCmsEditor',
+        formats: ['iife'],
+        fileName: () => 'editor.js',
+      },
+    },
+  });
+
   // Keep auth in memory and accept messages from the popup opened for this login.
   const productionBundle = source.replace(localAuth, memoryAuth)
     .replace(handshake, 'r.source===this.authWindow&&' + handshake)
     .replace(reply, 'if(r.source===this.authWindow&&typeof r.data==="string"&&' + reply.slice(3));
-  await writeFile(join(outputVendor, 'decap-cms.js'), productionBundle);
+  // A failed first save must not leave a placeholder mistaken for a remote workflow branch.
+  // Keep a single-language news entry in its own file, while exposing shared fields in the Japanese pane.
+  await writeFile(join(outputVendor, 'decap-cms.js'), productionBundle
+    .replace(workflowFailure, clearWorkflowPlaceholder)
+    .replace(localeFallback, singleLanguagePost)
+    .replace(localeSerialization, omitEmptyLocale));
   for (const file of await readdir(vendor)) {
     if (/^(?:\d+\.decap-cms\.js(?:\.LICENSE\.txt)?|decap-cms\.js\.LICENSE\.txt|[a-f0-9]+\.wasm)$/.test(file)) {
       await copyFile(join(vendor, file), join(outputVendor, file));
@@ -60,7 +116,7 @@ export async function stageCms(destination) {
   await copyFile(join(root, 'cms-prototype/oauth/broker.php'), join(privateDir, 'broker.php'));
   await chmod(join(privateDir, 'oauth.example.json'), 0o600);
   await mkdir(join(destination, 'docs'));
-  for (const file of ['WEB-010A-owner.md', 'WEB-010A-acceptance.md']) {
+  for (const file of ['WEB-010A-owner.md', 'WEB-010A-acceptance.md', 'WEB-010C-owner.md']) {
     await copyFile(join(root, 'docs/cms-production', file), join(destination, 'docs', file));
   }
 }

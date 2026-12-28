@@ -7,9 +7,11 @@ import { createServer } from 'node:https';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stageCms } from '../package.mjs';
+import { mockGitHub, rawPrefix } from './github-api.ts';
+import { parseFrontmatter } from 'astro/markdown';
+import { faqSchema, gameSchema, gameShared, legalSchema, mediaSchema, postSchema, postShared, settingsSchema } from '../../src/lib/content/schema.ts';
 
 const origin = 'https://lateed-games.com';
-const repository = '/repos/hitosh308/lateed-games';
 const token = 'ghu_mock_web010a_owner';
 const loginName = /GitHub/;
 const startPath = '/cms-oauth/auth.php?provider=github&site_id=lateed-games.com&scope=public_repo';
@@ -39,7 +41,7 @@ function forward(port: number, path: string, headers: Record<string, string>, me
 
 type MockBrowser = {
   page: Page;
-  github: { authorizedUrl?: URL; apiCalls: string[] };
+  github: Awaited<ReturnType<typeof mockGitHub>>;
 };
 
 const test = base.extend<{
@@ -53,7 +55,7 @@ const test = base.extend<{
     const cert = testInfo.outputPath('localhost.crt');
     execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
       '-subj', '/CN=localhost', '-keyout', key, '-out', cert], { stdio: 'ignore' });
-    const github: MockBrowser['github'] = { apiCalls: [] };
+    const github = await mockGitHub();
     const server = createServer({ key: await readFile(key), cert: await readFile(cert) }, async (request, response) => {
       const host = request.headers.host;
       const url = new URL(request.url ?? '/', 'https://' + host);
@@ -83,19 +85,30 @@ const test = base.extend<{
             'Access-Control-Allow-Headers': 'authorization, content-type',
             'Content-Type': 'application/json',
           };
-          if (request.method === 'OPTIONS') return response.writeHead(204, headers).end();
-          if (request.method !== 'GET' || request.headers.authorization !== 'token ' + token) {
+          if (request.method === 'OPTIONS') {
+            return response.writeHead(204, { ...headers, 'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH' }).end();
+          }
+          if (request.headers.authorization !== 'token ' + token) {
             return response.writeHead(403, headers).end('{}');
           }
           github.apiCalls.push(url.pathname);
-          const fixtures: Record<string, unknown> = {
-            '/user': { id: 42, type: 'User', login: 'hitosh308', name: 'Mock Owner' },
-            [repository]: { owner: { id: 42, type: 'User', login: 'hitosh308' }, permissions: { push: true } },
-            [repository + '/git/trees/main']: { tree: [] },
-            [repository + '/pulls']: [],
-          };
-          const result = fixtures[url.pathname];
-          response.writeHead(result === undefined ? 404 : 200, headers).end(JSON.stringify(result ?? {}));
+          let result;
+          if (request.method === 'GET') {
+            result = github.read(url);
+          } else {
+            github.writes.push(request.method + ' ' + url.pathname);
+            const chunks: Buffer[] = [];
+            for await (const chunk of request) chunks.push(chunk);
+            const input = Buffer.concat(chunks).toString();
+            result = github.write(request.method!, url, input);
+          }
+          response.writeHead(result === undefined ? 404 : 200, headers).end(JSON.stringify(result ?? { message: 'Not Found' }));
+        } else if (host === 'raw.githubusercontent.com' && url.pathname.startsWith(rawPrefix)) {
+          const raw = github.raw(url.pathname.slice(rawPrefix.length));
+          response.writeHead(raw === undefined ? 404 : 200, {
+            'Access-Control-Allow-Origin': origin,
+            'Content-Type': 'application/json',
+          }).end(raw);
         } else {
           response.writeHead(404).end();
         }
@@ -105,7 +118,7 @@ const test = base.extend<{
     });
     await once(server.listen(0, '127.0.0.1'), 'listening');
     const address = server.address() as { port: number };
-    const hosts = ['lateed-games.com', 'github.com', 'api.github.com']
+    const hosts = ['lateed-games.com', 'github.com', 'api.github.com', 'raw.githubusercontent.com']
       .map(host => 'MAP ' + host + ' 127.0.0.1:' + address.port);
     try {
       const browser = await chromium.launch({
@@ -167,7 +180,7 @@ test('packaged CMS completes the PHP GitHub App login without persisting a token
   const login = page.getByRole('button', { name: loginName });
   await expect(login).toBeVisible();
   await login.click();
-  await expect(page.getByRole('link', { name: 'CMS の利用状況' })).toBeVisible();
+  await expect(page.getByRole('link', { name: '作品（日英）', exact: true })).toBeVisible();
   expect(github.apiCalls).toContain('/user');
   expect(github.authorizedUrl?.searchParams.get('code_challenge_method')).toBe('S256');
   expect(github.authorizedUrl?.searchParams.has('scope')).toBe(false);
@@ -232,3 +245,239 @@ test('the packaged PHP endpoints enforce TLS, request context, private config an
   expect(replay.status).toBe(403);
   expect(replay.body.toString()).toBe('Request denied.');
 });
+
+async function signIn(page: Page) {
+  await page.goto(origin + '/admin/');
+  await page.getByRole('button', { name: loginName }).click();
+  await expect(page.getByTestId('games')).toBeVisible();
+}
+
+async function capture(page: Page, name: string) {
+  const directory = process.env.CMS_SCREENSHOT_DIR;
+  if (directory) await page.screenshot({ path: join(directory, name + '.png'), animations: 'disabled' });
+}
+
+async function save(page: Page, github: MockBrowser['github'], collection: string, slug: string) {
+  await page.getByRole('button', { name: '保存', exact: true }).click();
+  const branch = `cms/${collection}/${slug}`;
+  await expect.poll(() => github.pulls.find(pull => pull.head.ref === branch)?.labels).toEqual([
+    { name: 'decap-cms/draft' },
+  ]).catch(async error => {
+    throw new Error(`${error.message}\nGitHub requests: ${github.apiCalls.join(', ')}\n${await page.locator('body').innerText()}`);
+  });
+  const pull = github.pulls.find(pull => pull.head.ref === branch)!;
+  expect(pull.base.ref).toBe('main');
+  expect(github.writes.every(write => !write.includes('/merge') && !write.includes('/git/refs/heads/main'))).toBe(true);
+  return pull;
+}
+
+test('creates bilingual news and moves its PR to review', async ({ cms: { page, github } }) => {
+  await signIn(page);
+  await capture(page, '01-collections');
+  await page.getByTestId('posts').click();
+  await page.getByRole('link', { name: /ニュース.*エントリを作成/ }).click();
+  await page.getByLabel(/URL スラッグ/).first().fill('isolated-news');
+  await page.getByLabel(/^公開日（/).first().fill('2026-01-01');
+  await page.getByLabel(/^タイトル/).first().fill('日本語のお知らせ');
+  await page.getByLabel(/^概要/).first().fill('日本語の概要');
+  await page.getByLabel(/^SEO タイトル/).first().fill('日本語のお知らせ');
+  await page.getByLabel(/^SEO 説明/).first().fill('日本語の検索用説明');
+  await page.getByLabel(/^本文（/).first().fill('## お知らせ\n\n本文です。');
+  await page.getByLabel(/^タイトル/).last().fill('English news');
+  await page.getByLabel(/^概要/).last().fill('English summary');
+  await page.getByLabel(/^SEO タイトル/).last().fill('English news');
+  await page.getByLabel(/^SEO 説明/).last().fill('English search description');
+  await page.getByLabel(/^本文（/).last().fill('## News\n\nThe article body.');
+  await capture(page, '02-bilingual-news');
+
+  const pull = await save(page, github, 'posts', 'isolated-news');
+  const paths = ['en', 'ja'].map(lang => `src/content/posts/${lang}/isolated-news.md`);
+  expect(github.files(pull.head.sha)).toEqual(paths);
+  const [en, ja] = paths.map(path => {
+    const raw = github.raw(path, pull.head.sha)!;
+    expect(raw).toMatch(/publishDate: "2026-01-01"/);
+    return postSchema.parse(parseFrontmatter(raw).frontmatter);
+  });
+  expect(en!.title).toBe('English news');
+  expect(ja!.title).toBe('日本語のお知らせ');
+  expect(postShared.strip().parse(en)).toEqual(postShared.strip().parse(ja));
+
+  await page.getByRole('button', { name: /ステータス|状態/ }).click();
+  await page.getByText('レビュー中', { exact: true }).click();
+  await expect.poll(() => pull.labels).toEqual([{ name: 'decap-cms/pending_review' }]);
+  await page.getByRole('link', { name: /ニュース.*エントリを作成中/ }).click();
+  await page.getByRole('link', { name: 'ワークフロー' }).click();
+  await expect(page.getByText('日本語のお知らせ')).toBeVisible();
+  await capture(page, '03-editorial-workflow');
+});
+
+async function fillLocalized(page: Page, index: number, title: string) {
+  await page.getByLabel(/^タイトル/).nth(index).fill(title);
+  await page.getByLabel(/^SEO タイトル/).nth(index).fill(title);
+  await page.getByLabel(/^SEO 説明/).nth(index).fill(title);
+  await page.getByLabel(/^本文（/).nth(index).fill(`## ${title}\n\n${title}`);
+}
+
+test('rejects invalid Markdown data and creates and updates games with stable bilingual paths', async ({ cms: { page, github } }) => {
+  await signIn(page);
+  await page.getByRole('link', { name: /作品.*エントリを作成/ }).click();
+  await page.getByLabel(/URL スラッグ/).first().fill('Invalid slug');
+  for (const [index, title] of ['作品の日本語', 'English game'].entries()) {
+    await fillLocalized(page, index, title);
+    await page.getByLabel(/^ジャンル/).nth(index).fill('RPG');
+    await page.getByLabel(/^概要/).nth(index).fill(title);
+  }
+  await page.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(page.getByText(/URL スラッグは英小文字/)).toBeVisible();
+  expect(github.writes).toEqual([]);
+  await page.getByLabel(/URL スラッグ/).first().fill('isolated-game');
+  const created = await save(page, github, 'games', 'isolated-game');
+  const record = (lang: string, slug: string, sha: string) =>
+    gameSchema.parse(parseFrontmatter(github.raw(`src/content/games/${lang}/${slug}.md`, sha)!).frontmatter);
+  expect(record('en', 'isolated-game', created.head.sha).title).toBe('English game');
+
+  await page.getByRole('link', { name: /作品.*エントリを作成中/ }).click();
+  await page.getByRole('link', { name: /THE LAST WORLD/ }).click();
+  await expect(page.getByLabel(/URL スラッグ/).first()).toHaveValue('the-last-world');
+  await expect(page.getByLabel(/URL スラッグ/).first()).not.toBeEditable();
+  await expect(page.getByRole('button', { name: /削除|公開する/ })).toHaveCount(0);
+  await page.getByLabel('表示順', { exact: true }).first().fill('12');
+  await page.getByLabel(/^タイトル/).last().fill('English game revised');
+
+  const selector = page.getByRole('combobox', { name: /メイン画像/ }).first();
+  await selector.fill('unapproved-id');
+  await expect(page.getByRole('option', { name: /unapproved-id/ })).toHaveCount(0);
+  await selector.fill('tlw-astera');
+  await page.getByRole('option', { name: /tlw-astera/ }).click();
+  const rawRegistry = 'https://raw.githubusercontent.com' + rawPrefix + 'src/content/media/registry.json';
+  const registry = mediaSchema.parse(JSON.parse(github.raw('src/content/media/registry.json')!));
+  registry.items.find(({ id }) => id === 'tlw-astera')!.webApproved = false;
+  await page.route(rawRegistry, route => route.fulfill({
+    json: registry, headers: { 'Access-Control-Allow-Origin': origin },
+  }));
+  const writes = github.writes.length;
+  await page.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(page.getByText(/承認済み素材が見つかりません.*tlw-astera/)).toBeVisible();
+  expect(github.writes).toHaveLength(writes);
+  await page.unroute(rawRegistry);
+  const updated = await save(page, github, 'games', 'the-last-world');
+  expect(github.files(updated.head.sha)).toEqual(['en', 'ja'].map(lang => `src/content/games/${lang}/the-last-world.md`));
+  const ja = record('ja', 'the-last-world', updated.head.sha);
+  const en = record('en', 'the-last-world', updated.head.sha);
+  expect(gameShared.strip().parse(ja)).toEqual(gameShared.strip().parse(en));
+  expect(ja.sortOrder).toBe(12);
+  expect(ja.heroAsset).toBe('tlw-astera');
+  expect(en.title).toBe('English game revised');
+});
+
+test('saves site and contact JSON and rejects an invalid contact state', async ({ cms: { page, github } }) => {
+  await signIn(page);
+  await page.getByTestId('settings').click();
+  await page.getByRole('link', { name: 'サイト設定・問い合わせ先', exact: true }).last().click();
+  await page.getByLabel('日本語', { exact: true }).first().fill('日本語の紹介');
+  await page.getByLabel('English', { exact: true }).first().fill('English introduction');
+  await page.getByLabel(/^メールアドレス/).fill('owner@example.invalid');
+  await page.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(page.getByText(/Unrecognized key/)).toBeVisible();
+  expect(github.writes).toEqual([]);
+  await page.getByRole('combobox', { name: /掲載状態/ }).click();
+  await page.getByRole('option', { name: 'available' }).click();
+  await page.getByLabel(/^Web 承認番号/).fill('ISOLATED-APPROVAL');
+  await capture(page, '04-site-contact');
+  const pull = await save(page, github, 'settings', 'site');
+  const result = settingsSchema.parse(JSON.parse(github.raw('src/content/settings/site.json', pull.head.sha)!));
+  expect(result.brandIntro).toEqual({ ja: '日本語の紹介', en: 'English introduction' });
+  expect(result.contact).toEqual({ state: 'available', email: 'owner@example.invalid', webApprovalRef: 'ISOLATED-APPROVAL' });
+});
+
+test('saves FAQ JSON and creates privacy at the fixed bilingual filenames', async ({ cms: { page, github } }) => {
+  await signIn(page);
+  await page.getByTestId('faq').click();
+  await page.getByRole('link', { name: 'FAQ 一覧' }).click();
+  await expect(page.getByRole('button', { name: /add|追加/i })).toHaveCount(1);
+  await page.getByRole('button', { name: /add|追加/i }).click();
+  await page.getByLabel('FAQ ID', { exact: true }).fill('isolated-faq');
+  await page.getByLabel('日本語', { exact: true }).nth(0).fill('質問');
+  await page.getByLabel('English', { exact: true }).nth(0).fill('Question');
+  await page.getByLabel('日本語', { exact: true }).nth(1).fill('回答');
+  await page.getByLabel('English', { exact: true }).nth(1).fill('Answer');
+  await capture(page, '05-faq');
+  const faq = await save(page, github, 'faq', 'faq');
+  const result = faqSchema.parse(JSON.parse(github.raw('src/content/support/faq.json', faq.head.sha)!));
+  expect(result.items[0]).toMatchObject({ id: 'isolated-faq', question: { ja: '質問', en: 'Question' }, answer: { ja: '回答', en: 'Answer' } });
+
+  await page.getByRole('link', { name: /FAQ.*エントリを作成中/ }).click();
+  await page.getByTestId('legal').click();
+  await page.getByRole('link', { name: /プライバシーポリシー.*エントリを作成/ }).click();
+  for (const [index, title] of ['プライバシー', 'Privacy'].entries()) {
+    await fillLocalized(page, index, title);
+    await page.getByLabel(/^改定日（/).nth(index).fill('2026-01-01');
+  }
+  await capture(page, '06-privacy');
+  const legal = await save(page, github, 'legal', 'privacy');
+  const files = ['en', 'ja'].map(lang => `src/content/legal/${lang}/privacy.md`);
+  expect(github.files(legal.head.sha)).toEqual(files);
+  expect(files.map(path => legalSchema.parse(parseFrontmatter(github.raw(path, legal.head.sha)!).frontmatter).title))
+    .toEqual(['Privacy', 'プライバシー']);
+});
+
+test('only edits text in the approved media registry and exposes no upload controls', async ({ cms: { page, github } }) => {
+  await signIn(page);
+  await expect(page.getByRole('button', { name: /メディア|アップロード/ })).toHaveCount(0);
+  await page.getByTestId('media').click();
+  await page.getByRole('link', { name: '素材レジストリ' }).click();
+  await expect(page.getByRole('button', { name: /追加|削除|アップロード/ })).toHaveCount(0);
+  const registryRows = page.locator('[id^="items-field-"]').getByRole('button');
+  await expect(page.getByText(/brand-logo-ivory.*LATEED GAMES/)).toBeVisible();
+  await expect(registryRows.nth(1)).toBeVisible();
+  await registryRows.nth(1).click();
+  await expect(page.getByLabel('素材 ID', { exact: true }).first()).not.toBeEditable();
+  await expect(page.getByLabel('公開パス', { exact: true }).first()).toHaveValue('/media/brand/brand-logo-ivory.png');
+  await page.getByLabel('日本語', { exact: true }).first().fill('ロゴのキャプション');
+  await page.getByLabel('English', { exact: true }).first().fill('Logo caption');
+  await page.getByLabel(/^日本語の代替テキスト/).first().fill('ロゴ');
+  await page.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(page.getByText(/Decorative alt must be empty in both languages/)).toBeVisible();
+  expect(github.writes).toEqual([]);
+  await page.getByLabel(/^英語の代替テキスト/).first().fill('Logo');
+  await capture(page, '07-approved-media');
+  const pull = await save(page, github, 'media', 'registry');
+  const path = 'src/content/media/registry.json';
+  expect(github.files(pull.head.sha)).toEqual([path]);
+  const initial = mediaSchema.parse(JSON.parse(github.raw(path)!));
+  initial.items[0]!.caption = { ja: 'ロゴのキャプション', en: 'Logo caption' };
+  initial.items[0]!.alt = { ja: 'ロゴ', en: 'Logo' };
+  expect(mediaSchema.parse(JSON.parse(github.raw(path, pull.head.sha)!))).toEqual(initial);
+});
+
+for (const [index, lang] of ['ja', 'en'].entries()) {
+  test(`creates and updates ${lang}-only news without writing an empty translation`, async ({ cms: { page, github } }) => {
+    await signIn(page);
+    await page.getByTestId('posts').click();
+    await page.getByRole('link', { name: /ニュース.*エントリを作成/ }).click();
+    const slug = 'isolated-' + lang;
+    const title = 'One-language news';
+    const path = `src/content/posts/${lang}/${slug}.md`;
+    await page.getByLabel(/URL スラッグ/).first().fill(slug);
+    await page.getByLabel(/^公開日（/).first().fill('2026-01-01');
+    await fillLocalized(page, index, title);
+    await page.getByLabel(/^概要/).nth(index).fill(title);
+    const pull = await save(page, github, 'posts', slug);
+    expect(github.files(pull.head.sha)).toEqual([path]);
+
+    await expect(page.getByRole('button', { name: /ステータス.*下書き/ })).toBeVisible();
+    await expect(page.getByLabel(/^タイトル/).nth(index)).toHaveValue(title);
+    await expect(page.getByLabel(/^タイトル/).nth(1 - index)).toBeEmpty();
+    await expect(page.getByLabel(/^公開日（/).first()).toHaveValue('2026-01-01');
+    const previousCommit = pull.head.sha;
+    await page.getByLabel(/^タイトル/).nth(index).fill('Updated one-language news');
+    await page.getByRole('button', { name: '保存', exact: true }).click();
+    await expect.poll(() => pull.head.sha).not.toBe(previousCommit).catch(async error => {
+      throw new Error(`${error.message}\n${github.apiCalls.join(', ')}\n${await page.locator('body').innerText()}`);
+    });
+    expect(github.files(pull.head.sha)).toEqual([path]);
+    expect(postSchema.parse(parseFrontmatter(github.raw(path, pull.head.sha)!).frontmatter).title)
+      .toBe('Updated one-language news');
+    expect(github.pulls).toHaveLength(1);
+  });
+}

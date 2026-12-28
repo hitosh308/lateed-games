@@ -55,7 +55,9 @@ node --test cms-production/tests/release.test.mjs
 npx playwright test -c cms-production/playwright.config.ts
 ```
 
-本番版の Decap は `cms-prototype` のロックファイルにある `decap-cms@3.20.0` の配布物から生成します。パッケージ生成器は元のバンドルの SHA-256 を照合し、認証情報をページのメモリに保持する変更と、OAuth ポップアップの送信元ウィンドウを照合する変更を適用します。バージョン更新時は配布ファイル・変更箇所・ブラウザー試験を確認します。 [本番配備手順](cms-production/WEB-010A-owner.md)
+本番版の Decap は `cms-prototype` のロックファイルにある `decap-cms@3.20.0` の配布物から生成します。パッケージ生成器は元のバンドルの SHA-256 を照合し、認証情報をページのメモリに保持する変更と、OAuth ポップアップの送信元ウィンドウを照合する変更を適用します。WEB-010C では、保存前検証に失敗したときの再保存と、ニュースの単言語 Markdown の処理にもバンドル内の限定的な修正を適用します。バージョン更新時は配布ファイル・変更箇所・ブラウザー試験を確認します。 [本番配備手順](cms-production/WEB-010A-owner.md)
+
+正式コレクションのブラウザー試験では、ログイン、保存された日英 Markdown／JSON、PR の作成と状態変更をループバック内で検証します。画面キャプチャを取得する場合は、`CMS_SCREENSHOT_DIR` に Git 管理外のディレクトリを指定して CMS の Playwright テストを実行します。 [CMS の編集・更新・切戻し手順](cms-production/WEB-010C-owner.md)
 
 ## ディレクトリと責務
 
