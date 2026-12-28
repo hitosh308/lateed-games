@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { satteri } from '@astrojs/markdown-satteri';
 import { expect, test } from '@playwright/test';
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
@@ -138,6 +139,30 @@ test('W7-D05/D06 verifies actual media, path, approval, and registration', async
     await expect(verifyPublicFiles(path, [asset])).rejects.toThrow('unexpected file');
   } finally {
     await rm(path, { recursive: true, force: true });
+  }
+});
+
+test('preview accepts only the exact approved trailer files', async () => {
+  const publicDir = await mkdtemp(join(tmpdir(), 'web009a-public-'));
+  const path = '/trailers/fixture/en.vtt';
+  const approvedBytes = 'WEBVTT\n';
+  const approval = [{
+    path, size: Buffer.byteLength(approvedBytes),
+    sha256: createHash('sha256').update(approvedBytes).digest('hex'),
+  }];
+  try {
+    await mkdir(join(publicDir, 'trailers/fixture'), { recursive: true });
+    await writeFile(join(publicDir, path), approvedBytes);
+    await expect(verifyPublicFiles(publicDir, [], approval)).resolves.toBeUndefined();
+    await expect(verifyPublicFiles(publicDir, [])).rejects.toThrow('unexpected file');
+    await writeFile(join(publicDir, path), 'TAMPER\n');
+    await expect(verifyPublicFiles(publicDir, [], approval)).rejects.toThrow('do not match the approval record');
+    await rm(join(publicDir, path));
+    await expect(verifyPublicFiles(publicDir, [], approval)).rejects.toThrow('approved trailer file is missing');
+    await symlink('/dev/null', join(publicDir, path));
+    await expect(verifyPublicFiles(publicDir, [], approval)).rejects.toThrow('unexpected file');
+  } finally {
+    await rm(publicDir, { recursive: true, force: true });
   }
 });
 

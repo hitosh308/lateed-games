@@ -40,6 +40,66 @@
       "webApproved": true,
       "githubApprovalRef": "WEB-014A-OWNER-20261227",
       "webApprovalRef": "WEB-014A-OWNER-20261227"
+    },
+    {
+      "id": "tlw-black-ship",
+      "path": "/media/the-last-world/black-ship.jpg",
+      "kind": "concept",
+      "width": 1672,
+      "height": 941,
+      "caption": {
+        "ja": "アステラ港に現れた黒い船",
+        "en": "The black ship over Astera Harbor"
+      },
+      "alt": {
+        "ja": "港の人々が見上げる青い水の壁と、その上に浮かぶ巨大な黒い船。",
+        "en": "A crowd on the quay looks up at a huge black ship above a wall of water."
+      },
+      "licenseRecordId": "WEB-009A-IMP02-OWNER-20261228",
+      "githubApproved": true,
+      "webApproved": true,
+      "githubApprovalRef": "WEB-009A-IMP02-OWNER-20261228",
+      "webApprovalRef": "WEB-009A-IMP02-OWNER-20261228"
+    },
+    {
+      "id": "tlw-siblings",
+      "path": "/media/the-last-world/siblings.jpg",
+      "kind": "videoPoster",
+      "width": 820,
+      "height": 456,
+      "caption": {
+        "ja": "兄妹と小さな相棒",
+        "en": "Kai, Mina and their little companion"
+      },
+      "alt": {
+        "ja": "地図をのぞき込むカイとミナの間で、青い小竜が光っている。",
+        "en": "A little blue dragon glows between Kai and Mina as they lean over a map."
+      },
+      "licenseRecordId": "WEB-009A-IMP02-OWNER-20261228",
+      "githubApproved": true,
+      "webApproved": true,
+      "githubApprovalRef": "WEB-009A-IMP02-OWNER-20261228",
+      "webApprovalRef": "WEB-009A-IMP02-OWNER-20261228"
+    },
+    {
+      "id": "tlw-astera",
+      "path": "/media/the-last-world/astera.jpg",
+      "kind": "concept",
+      "width": 820,
+      "height": 456,
+      "caption": {
+        "ja": "海辺の町、アステラ",
+        "en": "The seaside town of Astera"
+      },
+      "alt": {
+        "ja": "海へ続く白い石段と、斜面に並ぶ家々。花の向こうにアステラの港が見える。",
+        "en": "White steps descend through hillside houses and flowers to the harbor in Astera."
+      },
+      "licenseRecordId": "WEB-009A-IMP02-OWNER-20261228",
+      "githubApproved": true,
+      "webApproved": true,
+      "githubApprovalRef": "WEB-009A-IMP02-OWNER-20261228",
+      "webApprovalRef": "WEB-009A-IMP02-OWNER-20261228"
     }
   ]
 }

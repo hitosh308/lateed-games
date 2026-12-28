@@ -1,0 +1,67 @@
+{
+  "approvalRef": "WEB-009A-IMP02-OWNER-20261228",
+  "decisionDateJst": "2026-12-28",
+  "scope": "必要な利用権限の確認を前提に、下記6点の公式サイト掲載と公開 GitHub への登録を承認。本番配備には別途承認が必要。",
+  "files": [
+    {
+      "id": "tlw-black-ship",
+      "path": "public/media/the-last-world/black-ship.jpg",
+      "source": "WEB-006A 画面案",
+      "source_filename": "port.jpg",
+      "size": 841131,
+      "sha256": "1aa9176b889a3939120553275f10011893813f55a39aaa7c8fadfc3e046c9f42",
+      "webApproved": true,
+      "githubApproved": true
+    },
+    {
+      "id": "tlw-siblings",
+      "path": "public/media/the-last-world/siblings.jpg",
+      "source": "WEB-006A 画面案",
+      "source_filename": "siblings.jpg",
+      "size": 192124,
+      "sha256": "6dbc7b672c66f70c8337e0ff6b79c3d2a2496bafe0b919fde5a8020c7478db5d",
+      "webApproved": true,
+      "githubApproved": true
+    },
+    {
+      "id": "tlw-astera",
+      "path": "public/media/the-last-world/astera.jpg",
+      "source": "WEB-006A 画面案",
+      "source_filename": "town.jpg",
+      "size": 275450,
+      "sha256": "f35ad56b5241f48d38baf978b8dc02d536300b8c1667cc31d517cec27e3dc2cf",
+      "webApproved": true,
+      "githubApproved": true
+    },
+    {
+      "id": "tlw-video-v10",
+      "path": "public/trailers/the-last-world/trailer.mp4",
+      "source": "WEB-009C v10",
+      "source_filename": "trailer.mp4",
+      "size": 16572414,
+      "sha256": "c73e753a7b0388379bdb3e8339d2db1ca5c35b2e4712cc135707a69247cd2992",
+      "webApproved": true,
+      "githubApproved": true
+    },
+    {
+      "id": "tlw-ja-v10",
+      "path": "public/trailers/the-last-world/ja.vtt",
+      "source": "WEB-009C v10",
+      "source_filename": "ja.vtt",
+      "size": 668,
+      "sha256": "58a672b027ab441e4a868f7d875c514d68c74ed9ffbe0b5f6556ca846a0bc238",
+      "webApproved": true,
+      "githubApproved": true
+    },
+    {
+      "id": "tlw-en-edit",
+      "path": "public/trailers/the-last-world/en.vtt",
+      "source": "WEB-009A 翻訳案",
+      "source_filename": "en-proposed.vtt",
+      "size": 878,
+      "sha256": "be8192b190650385e18339110f5678dea6a3279ce8850e4f1cca19c345e9611c",
+      "webApproved": true,
+      "githubApproved": true
+    }
+  ]
+}

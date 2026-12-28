@@ -62,7 +62,14 @@ for (const lang of languages) {
         }
       }
 
+      const featuredArt = brand.locator('img[src="/media/the-last-world/black-ship.jpg"]');
+      await expect(featuredArt).toHaveJSProperty('naturalWidth', 1672);
+      const players = brand.locator('[data-trailer-player]');
+      await expect(players).toHaveCount(isHome ? 1 : 0);
       if (isHome) {
+        await expect(players.locator('video')).toHaveAttribute('data-src', '/trailers/the-last-world/trailer.mp4');
+        await expect(players.locator('track[default]')).toHaveCount(lang === 'en' ? 1 : 0);
+        if (lang === 'en') await expect(players.locator('track[default]')).toHaveAttribute('srclang', 'en');
         await expect(brand.getByRole('link', { name: ui.allGames })).toHaveAttribute('href', `/${lang}/games/`);
         await expect(brand.getByRole('link', { name: labels.allNews })).toHaveAttribute('href', `/${lang}/news/`);
         await brand.getByRole('link', { name: labels.viewSupport }).click();

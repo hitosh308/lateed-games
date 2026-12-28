@@ -3,6 +3,7 @@ import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'astro/config';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import trailerApproval from './src/content/media/web-009a-imp02-approval.json' with { type: 'json' };
 import { readBuildOptions, requirePreview } from './src/lib/content/build-mode.ts';
 import { verifyPublicFiles } from './src/lib/content/media-files.ts';
 import { mediaSchema } from './src/lib/content/schema.ts';
@@ -31,7 +32,10 @@ export default defineConfig({
         if (!registry.success) {
           throw new Error(`${path}: ${registry.error.issues.map(({ path, message }) => `${path.join('.')}: ${message}`).join(', ')}`);
         }
-        await verifyPublicFiles(fileURLToPath(config.publicDir), registry.data.items);
+        const trailers = trailerApproval.files
+          .filter(({ path, githubApproved, webApproved }) => path.startsWith('public/trailers/') && githubApproved && webApproved)
+          .map((asset) => ({ ...asset, path: asset.path.slice('public'.length) }));
+        await verifyPublicFiles(fileURLToPath(config.publicDir), registry.data.items, trailers);
       },
     },
   }],

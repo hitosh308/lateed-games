@@ -6,7 +6,9 @@ sortOrder: 10
 status: development
 platformLabelCode: steam_planned
 theme: the-last-world
-gallery: []
+heroAsset: tlw-black-ship
+gallery:
+- tlw-astera
 title: THE LAST WORLD ― 終焉の彼方 ―
 genre: 近未来科学ファンタジーRPG
 summary: いつか、二人で月へ行こう。八年かけて二人分の運賃を貯めた兄妹。けれど、妹のミナが買った切符は一枚だけだった。その朝、港に現れた黒い船がミナを連れ去る。兄のカイは、妹の描いた地図を手に、宇宙を渡る旅に出る。
