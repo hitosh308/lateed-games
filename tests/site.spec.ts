@@ -17,7 +17,7 @@ const pages = [
     path: '/ja/games/the-last-world/',
     file: 'ja/games/the-last-world/index.html',
     lang: 'ja',
-    heading: 'THE LAST WORLD',
+    heading: 'THE LAST WORLD ― 終焉の彼方 ―',
   },
   {
     path: '/en/games/the-last-world/',
@@ -84,7 +84,7 @@ test('visitors can choose Japanese and switch the game page to English on mobile
 
   await page.getByRole('link', { name: 'English' }).click();
   await expect(page).toHaveURL(/\/en\/games\/the-last-world\/$/);
-  await expect(page.getByText('This text is provided to check the game page layout.')).toBeVisible();
+  await expect(page.getByText('In the seaside town of Astera, Kai now makes a living repairing roads. Mina still draws a fresh map for every newcomer.')).toBeVisible();
   await expect(page.getByRole('heading', { level: 1 })).toHaveCSS('font-size', '30px');
   expect(await page.locator('html').evaluate((element) => element.scrollWidth)).toBe(390);
 });

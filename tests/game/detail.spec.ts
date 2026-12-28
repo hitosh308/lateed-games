@@ -23,14 +23,16 @@ for (const [lang, width] of [['ja', 320], ['en', 1440]] as const) {
     const detail = main.getByRole('article');
     await expect(main).toHaveAttribute('data-theme', 'the-last-world');
     const title = detail.getByRole('heading', { level: 1 });
-    await expect(title).toHaveText('THE LAST WORLD');
-    for (const heading of [ui.story, ui.features, ui.gallery, ui.platform.steam_planned, ui.relatedPosts, ui.support]) {
+    const gameTitle = lang === 'ja' ? 'THE LAST WORLD ― 終焉の彼方 ―' : 'THE LAST WORLD';
+    const storyHeading = lang === 'ja' ? 'パン屋から先が、いちばん長い' : 'The longest stretch starts at the bakery';
+    await expect(title).toHaveText(gameTitle);
+    for (const heading of [storyHeading, ui.features, ui.gallery, ui.platform.steam_planned, ui.relatedPosts, ui.support]) {
       await expect(detail.getByRole('heading', { level: 2, name: heading })).toBeVisible();
     }
     await expect(detail.getByText(ui.imagePending, { exact: true })).toHaveCount(4);
     await expect(detail.locator('img, dialog, time')).toHaveCount(0);
     await expect(detail.getByText(ui.status.development)).toBeVisible();
-    const hero = detail.getByRole('region', { name: 'THE LAST WORLD' });
+    const hero = detail.getByRole('region', { name: gameTitle });
     const heroImage = await hero.getByText(ui.imagePending).boundingBox();
     expect(heroImage).toMatchObject({ x: 0, width });
     expect((await title.boundingBox())!.y).toBeGreaterThan(heroImage!.y + heroImage!.height);

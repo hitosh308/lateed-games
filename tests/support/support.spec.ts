@@ -98,7 +98,8 @@ test.describe('Support and privacy with isolated sample data', () => {
         await page.setViewportSize(viewport);
         await page.goto(url(`/${lang}/support/`));
         const main = page.getByRole('main');
-        await expect(main.getByRole('heading', { level: 3 })).toHaveText(['THE LAST WORLD', general]);
+        const gameTitle = lang === 'ja' ? 'THE LAST WORLD ― 終焉の彼方 ―' : 'THE LAST WORLD';
+        await expect(main.getByRole('heading', { level: 3 })).toHaveText([gameTitle, general]);
         const questions = main.locator('details summary');
         await expect(questions).toHaveText(lang === 'ja' ? [
           '表示確認用：作品の情報はどこにありますか？',

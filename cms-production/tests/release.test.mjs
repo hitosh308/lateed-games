@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { cp, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
@@ -27,7 +27,7 @@ async function stagedRelease(t) {
   for (const dir of ['_astro', 'ja', 'en', 'ja/games']) {
     await mkdir(join(dist, dir));
   }
-  for (const path of ['index.html', '404.html', '_astro/site.css', 'ja/index.html', 'en/index.html', 'ja/games/index.html']) {
+  for (const path of ['index.html', '404.html', '.gitkeep', '_astro/site.css', 'ja/index.html', 'en/index.html', 'ja/games/index.html']) {
     await writeFile(join(dist, path), path);
   }
 
@@ -36,7 +36,7 @@ async function stagedRelease(t) {
   const site = join(parent, sha);
   await stageStatic(dist, site, sha, run);
   const metadata = join(site, 'release.json');
-  return { home, site, staticDir: join(site, 'static'), metadata, approved: sha256(await readFile(metadata)) };
+  return { home, dist, site, staticDir: join(site, 'static'), metadata, approved: sha256(await readFile(metadata)) };
 }
 
 function verify(site, approved, candidate = sha) {
@@ -55,34 +55,32 @@ test('release accepts a completed successful main push run for exactly the appro
   assert.equal(successfulMainRun([run], sha), run);
 });
 
-test('the built site can be staged with a file manifest and keeps CMS files out', async () => {
+test('the site preview with registered media is rejected by the release layout', async (t) => {
   const scratch = await mkdtemp(join(process.cwd(), '.web-010a-release-'));
-  try {
-    const dist = join(scratch, 'dist');
-    await cp('dist', dist, { recursive: true });
-    const output = join(scratch, 'site');
-    await stageStatic(dist, output, sha, run);
-    const metadata = await readFile(join(output, 'release.json'), 'utf8');
-    const release = JSON.parse(metadata);
-    assert.equal(release.sha, sha);
-    const manifest = await readFile(join(output, 'SHA256SUMS'), 'utf8');
-    assert.equal(release.manifestSha256, createHash('sha256').update(manifest).digest('hex'));
-    assert.match(manifest, /^[a-f0-9]+  ja\/index\.html$/m);
-    assert.doesNotMatch(manifest, /admin\/|\.gitkeep/);
-    const verified = verify(output, sha256(metadata));
-    assert.equal(verified.status, 0, verified.stderr);
+  t.after(() => rm(scratch, { recursive: true, force: true }));
+  await assert.rejects(stageStatic('dist', join(scratch, 'site'), sha, run), /Unexpected Astro build roots: .*\bmedia\b/);
+});
 
-    await mkdir(join(dist, 'admin'));
-    await assert.rejects(stageStatic(dist, join(scratch, 'bad'), sha, run), /Unexpected Astro build roots/);
-    await rm(join(dist, 'admin'), { recursive: true });
-    await mkdir(join(dist, 'ja/empty'));
-    await assert.rejects(stageStatic(dist, join(scratch, 'bad'), sha, run), /Empty static directory/);
-    await rm(join(dist, 'ja/empty'), { recursive: true });
-    await writeFile(join(dist, 'ja', 'oauth.php'), '<?php');
-    await assert.rejects(stageStatic(dist, join(scratch, 'bad'), sha, run), /Unexpected static file/);
-  } finally {
-    await rm(scratch, { recursive: true });
-  }
+test('a release layout fixture can be staged with a file manifest and keeps CMS files out', async (t) => {
+  const { home, dist, site, metadata, approved } = await stagedRelease(t);
+  const release = JSON.parse(await readFile(metadata, 'utf8'));
+  assert.equal(release.sha, sha);
+  const manifest = await readFile(join(site, 'SHA256SUMS'), 'utf8');
+  assert.equal(release.manifestSha256, sha256(manifest));
+  assert.match(manifest, /^[a-f0-9]+  ja\/index\.html$/m);
+  assert.doesNotMatch(manifest, /admin\/|\.gitkeep/);
+  const verified = verify(site, approved);
+  assert.equal(verified.status, 0, verified.stderr);
+
+  const rejected = join(home, 'bad');
+  await mkdir(join(dist, 'admin'));
+  await assert.rejects(stageStatic(dist, rejected, sha, run), /Unexpected Astro build roots/);
+  await rm(join(dist, 'admin'), { recursive: true });
+  await mkdir(join(dist, 'ja/empty'));
+  await assert.rejects(stageStatic(dist, rejected, sha, run), /Empty static directory/);
+  await rm(join(dist, 'ja/empty'), { recursive: true });
+  await writeFile(join(dist, 'ja/oauth.php'), '<?php');
+  await assert.rejects(stageStatic(dist, rejected, sha, run), /Unexpected static file/);
 });
 
 test('deployment validates the complete staged release before invoking rsync', async (t) => {
