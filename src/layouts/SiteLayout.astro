@@ -39,6 +39,8 @@ const logo = getMedia('brand-logo-navy', lang, content);
         <meta property="og:title" content={meta.title} />
         <meta property="og:description" content={meta.description} />
         <meta property="og:url" content={meta.canonical} />
+        <meta property="og:type" content={route.kind === 'post' ? 'article' : 'website'} />
+        <meta property="og:site_name" content={settings.siteName} />
       </Fragment>
     )}
     {meta.ogImage && (
