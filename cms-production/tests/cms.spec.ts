@@ -653,3 +653,25 @@ test('an occupied workflow ref is not overwritten when the slug check misses a c
   expect(parseFrontmatter(github.raw(path, pull.head.sha)!).frontmatter.title).toBe('Original draft');
   expect(github.writes.filter(write => write.startsWith('PATCH'))).toEqual([]);
 });
+
+test('rejects a slug held by an English-only article even when the listing is stale', async ({ cms: { page, github } }) => {
+  const slug = 'existing-single-language';
+  const path = `src/content/posts/en/${slug}.md`;
+  const original = await readFile(new URL('../../tests/fixtures/preview-article.md', import.meta.url), 'utf8');
+  github.seedMain(path, original);
+  await page.route(url => url.hostname === 'api.github.com' && url.pathname === repository + '/git/trees/main:src/content/posts',
+    route => route.fulfill({ json: { tree: [] }, headers: { 'Access-Control-Allow-Origin': origin } }));
+
+  await signIn(page);
+  await page.getByTestId('posts').click();
+  await page.getByRole('link', { name: /ニュース.*エントリを作成/ }).click();
+  await page.getByLabel(/URL スラッグ/).first().fill(slug);
+  await fillLocalized(page, 0, '日本語のお知らせ');
+  await page.getByLabel(/^概要/).first().fill('日本語の概要');
+  await page.getByRole('button', { name: '保存', exact: true }).click();
+
+  await expect(page.getByRole('alert').filter({ hasText: 'An entry already exists' })).toContainText(slug + '.md');
+  expect(github.writes).toEqual([]);
+  expect(github.pulls).toHaveLength(0);
+  expect(github.raw(path)).toBe(original);
+});
