@@ -37,23 +37,7 @@
 
 Node.js・npm は `.nvmrc` と `package.json` の版を使用し、手元の環境に Git、`gh`、`tar`、`zip` を用意する。オーナーが `main` の PR 差分を承認し、対象の **完全 SHA** と **main の push CI** を確認して記録する。
 
-```sh
-CANDIDATE=FULL_APPROVED_MAIN_SHA
-gh run list --repo hitosh308/lateed-games --workflow ci.yml \
-  --event push --branch main --commit "$CANDIDATE" \
-  --json headSha,status,conclusion,url
-node cms-production/build-release.mjs --approved-sha "$CANDIDATE" "release-$CANDIDATE" --with-cms
-```
-
-生成器は GitHub で取得した `main` の履歴と SHA が一致する **push** の成功 CI を照合し、指定コミットのスナップショットでビルドする。`site/` には `static/`、`SHA256SUMS`、`release.json` が生成される。`--with-cms` は初回や CMS 更新時に指定し、`cms.zip` も生成する。定常のサイト配備では省略する。転送先の資格情報はビルドに渡さない。
-
-オーナーは承認した手元の成果物から、次の SHA-256 値を控える。承認コミットの完全 SHA と一緒に、転送先とは別の場所で記録を保持する。
-
-```sh
-openssl dgst -sha256 -r "release-$CANDIDATE/site/release.json"
-# --with-cms を指定した場合
-openssl dgst -sha256 -r "release-$CANDIDATE/cms.zip"
-```
+ビルドのコマンドと承認値の記録は [WEB-012 オーナー操作手順](WEB-012-owner.md) を参照する。CMS は `--cms-only` で生成する。
 
 ## 4. CMS を初回配置・更新する
 
@@ -64,7 +48,7 @@ openssl dgst -sha256 -r "release-$CANDIDATE/cms.zip"
   set -eu
   CANDIDATE=FULL_APPROVED_MAIN_SHA
   APPROVED_CMS_SHA256=APPROVED_CMS_ZIP_SHA256
-  ZIP="release-$CANDIDATE/cms.zip"
+  ZIP="cms-release-$CANDIDATE/cms.zip"
   checksum=$(openssl dgst -sha256 -r "$ZIP")
   test "${checksum%% *}" = "$APPROVED_CMS_SHA256" || {
     echo 'CMS ZIP SHA-256 mismatch' >&2
@@ -92,18 +76,4 @@ openssl dgst -sha256 -r "release-$CANDIDATE/cms.zip"
 
 ## 5. 静的サイトを手動で配備・切戻しする
 
-SFTP で `release-$CANDIDATE/site/` の中身を `/home/ACCOUNT/lateed-games-releases/$CANDIDATE/` の新しいディレクトリに転送する。前回配信の `site/` と承認時のハッシュ記録も保持する。初回に前回成果物が手元にない場合は、現在の配信ファイルとサーバー設定を公開領域外に退避する。
-
-レビュー済みのチェックアウトから `cms-production/deploy-static.sh` と `cms-production/verify-release.php` を、同じ非公開ディレクトリ `/home/ACCOUNT/lateed-games-tools/` に転送する。SSH で PHP CLI 8.2 以上と `rsync` が利用できることを確認する。転送完了後、配備が終わるまで同じ成果物への転送と編集を止める。
-
-```sh
-CANDIDATE=FULL_APPROVED_MAIN_SHA
-APPROVED_RELEASE_JSON_SHA256=APPROVED_RELEASE_JSON_SHA256_FROM_STEP_3
-sh "$HOME/lateed-games-tools/deploy-static.sh" "$CANDIDATE" "$APPROVED_RELEASE_JSON_SHA256"
-```
-
-配備スクリプトは公開先の更新前に、承認済みの `release.json` のハッシュとコミット SHA、`SHA256SUMS` のハッシュ、静的ツリー全体を照合する。台帳にないファイルやディレクトリ、欠損、改変、重複した台帳項目、不正なパスや拡張子、シンボリックリンクや特殊ファイルを検出すると、`rsync` を開始せず終了する。失敗時はステージング先を非公開領域内に退避し、新しい `$CANDIDATE` ディレクトリに承認済み成果物を再転送して同じ承認値で照合し直す。
-
-`release.json` は配信 SHA、対応 CI、ファイル台帳の SHA-256 を示す。差し替え後に `/release.json?check=承認SHA`、日英トップ、日英ゲームページを取得して手元の成果物と照合し、存在しない URL が HTTP 404 になることも確認する。404 の応答設定が必要な場合は `ErrorDocument 404 /404.html` を既存のルート設定に追加する。作業時は `admin/`、`cms-oauth/`、ルートの `.htaccess`、他サイトの領域を静的配備の対象から外す。過去の HTML が参照するハッシュ付きアセットは切戻し用に保持する。
-
-各ディレクトリを順に配備するため、転送が中断したときは部分配備として扱う。直前に配信を確認した SHA と、その `release.json` の承認済み SHA-256 を指定し、同じ転送・照合を実施する。初回の切戻しでは、退避した配信ファイルと設定を復元する。停止中の新規配備、切戻し、再照合の判断はオーナーが行う。 [受入手順](WEB-010A-acceptance.md)
+静的サイトの初回配備、dry-run、切戻し、配信確認は [WEB-012 オーナー操作手順](WEB-012-owner.md) に沿って行う。

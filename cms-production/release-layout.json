@@ -1,0 +1,12 @@
+{
+  "files": ["index.html", "404.html", "robots.txt", "sitemap.xml"],
+  "directories": {
+    "_astro": "css|js|mjs|json|svg|ico|png|jpe?g|webp|avif|gif|woff2?",
+    "media": "svg|ico|png|jpe?g|webp|avif|gif",
+    "trailers": "mp4|vtt",
+    "ja": "html",
+    "en": "html"
+  },
+  "name": "[A-Za-z0-9_-][A-Za-z0-9_.-]*",
+  "robots": "User-agent: *\nAllow: /\nSitemap: https://lateed-games.com/sitemap.xml\n"
+}

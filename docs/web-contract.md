@@ -56,9 +56,9 @@ Steam URL は `https://store.steampowered.com/app/{数値ID}/` の形式です�
 
 ページ担当は 008A（トップ／作品一覧）、008B（ニュース）、008C（サポート／法務）、009B（作品詳細）。CMS の正式コレクションは WEB-010 でこのファイル契約に接続します。共通スキーマと共通 UI の変更は担当間で調整します。
 
-## ビルドと WEB-012 への引き継ぎ
+## ビルドと正式 release
 
 - `npm run build` は既定で preview を生成します。全ページに noindex を付け、プレビューであることを表示します。下書きと公開候補は作品・記事の表示で判別できます。通常の初期プレビューは記事、FAQ、公開素材、正式法務が空です。記事詳細の骨格と未訳ページはテスト用の隔離ビルドで確認します。
-- `SITE_BUILD_MODE=release npm run build` は WEB-007B では起動時に失敗します。仮ルートと公開ゲートが残っているためです。作品・記事・法務の日英条件、承認、参照、日付等は、別途 `validateContent` の release モードを架空 fixture で検証します。正式公開には実データと画面の承認、公開 CMS の受入、WEB-011〜014 の統合検証が必要です。
+- `SITE_BUILD_MODE=release npm run build` は作品・記事・法務の日英条件、Web 承認、参照、日付と公開素材を検証します。日英の承認済みプライバシーページが揃っていない場合は失敗します。正式公開には実データと画面の承認および本番受入が必要です。
 - WEB-011 では release の公開ページに自己参照 canonical と承認済み素材の OGP を出力します。日英ペアの hreflang は相互参照し、言語選択と日英トップの3ページが共通の `x-default` として `/` を参照します。release の `sitemap.xml` は公開正規 URL のみを列挙します。preview は `robots.txt` で全体のクロールを拒否し、全 HTML に noindex を出力します。preview では canonical・hreflang・OGP・sitemap を出力しません。
-- **WEB-012** で既存 `cms-production/build-release.mjs` の通常ビルド呼び出しを正式 release ビルドにつなぎ、preview 成果物の混入を拒否する入口を実装します。 `public/media/`、`robots.txt`、`sitemap.xml` の配備範囲を成果物許可リストと配備時検証に反映し、既存の固定 main SHA、main push の CI 成功、SHA-256 マニフェスト、オーナーの手動承認を維持します。WEB-012 の統合と承認が完了するまで WEB-007B の成果物を本番に配備できません。
+- WEB-012 の生成器は固定 SHA が GitHub の `main` 履歴にあり、その SHA の `main` push CI が成功していることを確認してから、JST の当日で正式 release を生成します。静的サイトは SHA-256 台帳で照合し、CMS ZIP は同じ承認条件で単独生成できます。 [オーナー操作手順](cms-production/WEB-012-owner.md)

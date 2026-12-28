@@ -1,27 +1,136 @@
 #!/bin/sh
 set -eu
+umask 077
 
-if [ "$#" -ne 2 ]; then
-  echo "Usage: sh deploy-static.sh APPROVED_COMMIT APPROVED_RELEASE_JSON_SHA256" >&2
+die() {
+  echo "$*" >&2
   exit 1
-fi
+}
+
+usage() {
+  die "Usage: sh deploy-static.sh --dry-run|--apply SHA RELEASE_JSON_SHA256
+       sh deploy-static.sh --rollback-dry-run|--rollback"
+}
+
+validate_approval() {
+  case "$1:$2" in
+    *[!a-f0-9:]*) die "Invalid approval SHA or SHA-256." ;;
+  esac
+  test "${#1}" -eq 40 && test "${#2}" -eq 64 || die "Invalid approval SHA or SHA-256."
+  case "$1$2" in
+    *:*) die "Invalid approval SHA or SHA-256." ;;
+  esac
+}
+
+operation=${1:-}
+case "$operation" in
+  --dry-run|--apply)
+    test "$#" -eq 3 || usage
+    validate_approval "$2" "$3"
+    sha=$2
+    approved=$3
+    ;;
+  --rollback-dry-run|--rollback)
+    test "$#" -eq 1 || usage
+    ;;
+  *) usage ;;
+esac
 
 tools=$(CDPATH='' cd -P "$(dirname "$0")" && pwd -P)
 home=$(CDPATH='' cd -P "$HOME" && pwd -P)
-site="$home/lateed-games-releases/$1"
+releases="$home/lateed-games-releases"
 web="$home/www/lateed-games"
+lock="$releases/.deploy-lock"
+history="$releases/.deploy-history"
+pending="$releases/.deploy-pending"
+verifier="$tools/verify-release.php"
 
-# Verify the complete staged release before touching the live site.
-php "$tools/verify-release.php" "$site" "$1" "$2"
-test "$(CDPATH='' cd -P "$web" && pwd -P)" = "$web"
-for dir in _astro ja en; do
-  test ! -L "$web/$dir"
+test "$(CDPATH='' cd -P "$releases" && pwd -P)" = "$releases" || die "Invalid staging root."
+test "$(CDPATH='' cd -P "$web" && pwd -P)" = "$web" || die "Invalid public root."
+mkdir "$lock" || die "Another deployment holds the lock: $lock"
+cleanup() {
+  rm -rf -- "$lock"
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+
+for path in "$history" "$pending"; do
+  test ! -L "$path" || die "Unsafe deployment state: $path"
+  if test -e "$path"; then
+    test -f "$path" || die "Unsafe deployment state: $path"
+  fi
 done
 
+last=
+if test -f "$history"; then
+  last=$(tail -n 1 "$history")
+fi
+
+case "$operation" in
+  --rollback*)
+    test -n "$last" || die "No recorded successful release. Use the first-deployment backup."
+    if test -f "$pending"; then
+      # The latest recorded success is the recovery target after an interrupted write.
+      target=$last
+    else
+      target=$(tail -n 2 "$history" | head -n 1)
+      test "$target" != "$last" || die "No previous successful release. Use the first-deployment backup."
+    fi
+    read -r timestamp action sha approved <<ROW
+$target
+ROW
+    validate_approval "$sha" "$approved"
+    ;;
+esac
+
+site="$releases/$sha"
+php "$verifier" "$site" "$sha" "$approved" --check-live "$web"
+if test -n "$last"; then
+  read -r timestamp action last_sha last_approved <<ROW
+$last
+ROW
+  validate_approval "$last_sha" "$last_approved"
+  if test ! -f "$pending"; then
+    php "$verifier" "$releases/$last_sha" "$last_sha" "$last_approved" --verify-live "$web"
+  fi
+fi
+
+# The verifier supplies the allowlist for both preflight and rsync.
+directories=$(php "$verifier" --directories)
+files=$(php "$verifier" --files)
 cd "$site/static"
-rsync -a --checksum --delay-updates --chmod=D755,F644 _astro/ "$web/_astro/"
-for lang in ja en; do
-  rsync -a --checksum --delay-updates --delete-delay --chmod=D755,F644 "$lang/" "$web/$lang/"
-done
-rsync -a --checksum --delay-updates --chmod=F644 index.html 404.html "$web/"
-rsync -a --checksum --delay-updates --chmod=F644 "$site/release.json" "$web/"
+
+sync_release() {
+  for dir in $directories; do
+    rsync "$@" -rp --checksum --delete-delay --chmod=D755,F644 --temp-dir="$lock" "./$dir/" "$web/$dir/"
+  done
+  rsync "$@" -p --checksum --chmod=F644 --temp-dir="$lock" $files "$web/"
+  rsync "$@" -p --checksum --chmod=F644 --temp-dir="$lock" "$site/release.json" "$web/"
+}
+
+printf '%s %s (%s) -> %s\n' "$operation" "$sha" "$approved" "$web"
+sync_release --dry-run --itemize-changes
+case "$operation" in
+  --dry-run|--rollback-dry-run) exit 0 ;;
+esac
+if test ! -f "$pending" && test "${last:-}" != "" && test "$sha:$approved" = "$last_sha:$last_approved"; then
+  echo "Already deployed and verified."
+  exit 0
+fi
+
+# Mark the attempt before writes. A failed rsync or postflight leaves the recovery marker.
+printf '%s %s %s %s\n' "$(date -u +%FT%TZ)" "$operation" "$sha" "$approved" > "$lock/pending"
+mv -f -- "$lock/pending" "$pending"
+sync_release --itemize-changes
+php "$verifier" "$site" "$sha" "$approved" --verify-live "$web"
+
+if test -f "$history"; then
+  cat "$history" > "$lock/history"
+fi
+# A retry of the current release repairs it without losing its previous rollback target.
+if test -z "$last" || test "$sha:$approved" != "$last_sha:$last_approved"; then
+  printf '%s %s %s %s\n' "$(date -u +%FT%TZ)" "$operation" "$sha" "$approved" >> "$lock/history"
+  mv -f -- "$lock/history" "$history"
+fi
+rm -- "$pending"
+echo "Deployment verified: $sha"
