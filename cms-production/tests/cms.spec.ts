@@ -373,7 +373,8 @@ test('rejects invalid Markdown data and creates and updates games with stable bi
 test('saves site and contact JSON and rejects an invalid contact state', async ({ cms: { page, github } }) => {
   await signIn(page);
   await page.getByTestId('settings').click();
-  await page.getByRole('link', { name: 'サイト設定・問い合わせ先', exact: true }).last().click();
+  await page.getByRole('link', { name: 'サイト設定・問い合わせ先', exact: true })
+    .and(page.locator('a[href="#/collections/settings/entries/site"]')).click();
   await page.getByLabel('日本語', { exact: true }).first().fill('日本語の紹介');
   await page.getByLabel('English', { exact: true }).first().fill('English introduction');
   await page.getByLabel(/^メールアドレス/).fill('owner@example.invalid');
