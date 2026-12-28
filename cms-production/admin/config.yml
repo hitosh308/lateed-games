@@ -13,19 +13,258 @@ locale: ja
 site_url: https://lateed-games.com/
 display_url: https://lateed-games.com/
 publish_mode: editorial_workflow
-media_folder: cms-production/media
+media_library:
+  name: approved-registry
 
-# Decap 3.20.0 requires a collection. Keep this fixed internal entry until WEB-007A.
+i18n:
+  structure: multiple_folders
+  locales: [ja, en]
+  default_locale: ja
+
 collections:
-  - name: cms-status
-    label: CMS の利用状況
-    create: false
+  - name: games
+    label: 作品（日英）
+    folder: src/content/games
+    extension: md
+    format: site-markdown
+    create: true
     delete: false
     publish: false
-    editor: { preview: false }
-    files:
-      - name: setup
-        label: 編集機能の有効化
-        file: cms-production/status.md
+    i18n: true
+    slug: '{{fields.entrySlug}}'
+    slug_collision: reject
+    editor: &no-preview { preview: false }
+    fields:
+      - &entry-slug { label: URL スラッグ, name: entrySlug, widget: entry-slug, required: false, hint: '新規作成時のみ指定。英小文字・数字・ハイフン、最大80文字。' }
+      - &shared-version { label: スキーマ, name: schemaVersion, widget: hidden, default: 1, i18n: duplicate }
+      - &shared-publication { label: 公開候補, name: publication, widget: select, options: [draft, ready], default: draft, i18n: duplicate }
+      - &shared-approval { label: Web 承認番号, name: webApprovalRef, widget: string, required: false, i18n: duplicate }
+      - { label: 表示順, name: sortOrder, widget: number, value_type: int, min: 0, default: 0, i18n: duplicate }
+      - { label: 開発・発売状態, name: status, widget: select, options: [development, announced, released, on_sale], default: development, i18n: duplicate }
+      - { label: プラットフォーム, name: platformLabelCode, widget: select, options: [steam_planned, steam], default: steam_planned, i18n: duplicate }
+      - { label: Steam URL, name: steamUrl, widget: string, required: false, i18n: duplicate }
+      - { label: 体験版 URL, name: demoUrl, widget: string, required: false, i18n: duplicate }
+      - { label: 体験版の掲載承認, name: demoApproved, widget: boolean, required: false, i18n: duplicate }
+      - { label: 発売日（YYYY-MM-DD）, name: releaseDate, widget: string, required: false, i18n: duplicate }
+      - { label: テーマ, name: theme, widget: select, options: [brand, the-last-world], default: brand, i18n: duplicate }
+      - &hero
+        label: メイン画像
+        name: heroAsset
+        widget: relation
+        collection: media
+        file: registry
+        value_field: items.*.id
+        search_fields: ['items.*.id', 'items.*.caption.ja', 'items.*.caption.en']
+        display_fields: ['items.*.id', 'items.*.caption.ja']
+        required: false
+        i18n: duplicate
+      - { <<: *hero, label: ギャラリー, name: gallery, multiple: true, default: [] }
+      - &title { label: タイトル, name: title, widget: string, i18n: true }
+      - { label: ジャンル, name: genre, widget: string, i18n: true }
+      - { label: 概要, name: summary, widget: text, i18n: true }
+      - { label: ストーリー見出し, name: storyHeading, widget: string, i18n: true, required: false }
+      - label: 特徴
+        name: features
+        widget: list
+        default: []
+        max: 8
+        required: false
+        i18n: true
         fields:
-          - { label: タイトル, name: title, widget: hidden }
+          - { label: 見出し, name: title, widget: string, i18n: true }
+          - { label: 説明, name: description, widget: text, i18n: true }
+          - { <<: *hero, label: 素材, name: assetId, i18n: true }
+      - &seo
+        label: SEO
+        name: seo
+        widget: object
+        i18n: true
+        fields:
+          - { label: SEO タイトル, name: title, widget: string, i18n: true }
+          - { label: SEO 説明, name: description, widget: text, i18n: true }
+          - { <<: *hero, label: OGP 画像, name: ogImage, i18n: true }
+      - &body { label: 本文（Markdown）, name: body, widget: text, i18n: true, hint: '見出しは ## から。画像は承認済み素材欄から指定してください。' }
+
+  - name: posts
+    label: ニュース（日英）
+    folder: src/content/posts
+    extension: md
+    format: site-markdown
+    create: true
+    delete: false
+    publish: false
+    i18n: true
+    slug: '{{fields.entrySlug}}'
+    slug_collision: reject
+    editor: *no-preview
+    fields:
+      - *entry-slug
+      - *shared-version
+      - *shared-publication
+      - *shared-approval
+      - { label: 種別, name: type, widget: select, options: [announcement, devlog, update], default: announcement, i18n: duplicate }
+      - { label: 重要告知, name: important, widget: boolean, required: false, default: false, i18n: duplicate }
+      - { label: 関連作品スラッグ, name: gameSlug, widget: string, required: false, i18n: duplicate }
+      - { label: 公開日（YYYY-MM-DD）, name: publishDate, widget: string, required: false, i18n: duplicate }
+      - { label: 更新日（YYYY-MM-DD）, name: updatedDate, widget: string, required: false, i18n: duplicate }
+      - { <<: *hero, label: 記事画像, name: featuredImage }
+      - { label: この言語の公開承認, name: localeReady, widget: boolean, required: false, default: false, i18n: true }
+      - { <<: *title, required: false }
+      - { label: 概要, name: excerpt, widget: text, i18n: true, required: false }
+      - <<: *seo
+        required: false
+        fields:
+          - { label: SEO タイトル, name: title, widget: string, i18n: true, required: false }
+          - { label: SEO 説明, name: description, widget: text, i18n: true, required: false }
+          - { <<: *hero, label: OGP 画像, name: ogImage, i18n: true }
+      - { <<: *body, required: false }
+
+  - name: settings
+    label: サイト設定・問い合わせ先
+    delete: false
+    publish: false
+    editor: *no-preview
+    files:
+      - name: site
+        label: サイト設定・問い合わせ先
+        file: src/content/settings/site.json
+        format: json
+        fields:
+          - &version { label: スキーマ, name: schemaVersion, widget: hidden, default: 1 }
+          - { label: サイト名, name: siteName, widget: hidden, default: LATEED GAMES }
+          - { label: 既定言語, name: defaultLocale, widget: hidden, default: ja }
+          - { label: 注目作品スラッグ, name: featuredGameSlug, widget: string, required: false }
+          - label: ブランド紹介
+            name: brandIntro
+            widget: object
+            fields: &bilingual-text
+              - { label: 日本語, name: ja, widget: text }
+              - { label: English, name: en, widget: text }
+          - label: フッター
+            name: footerText
+            widget: object
+            required: false
+            fields:
+              - { label: 日本語, name: ja, widget: text, required: false }
+              - { label: English, name: en, widget: text, required: false }
+          - { label: SNS リンク, name: socialLinks, widget: hidden, default: [] }
+          - label: 問い合わせ先
+            name: contact
+            widget: object
+            fields:
+              - { label: 掲載状態, name: state, widget: select, options: [preparing, available], default: preparing }
+              - { label: メールアドレス, name: email, widget: string, required: false }
+              - { label: Web 承認番号, name: webApprovalRef, widget: string, required: false }
+            hint: '掲載する場合はメールアドレスと Web 承認番号が必須。準備中に戻す場合は両欄を空にしてください。'
+
+  - name: faq
+    label: FAQ（日英）
+    delete: false
+    publish: false
+    editor: *no-preview
+    files:
+      - name: faq
+        label: FAQ 一覧
+        file: src/content/support/faq.json
+        format: json
+        fields:
+          - *version
+          - label: FAQ
+            name: items
+            widget: list
+            summary: '{{fields.id}} · {{fields.question.ja}}'
+            default: []
+            required: false
+            allow_remove: false
+            fields:
+              - { label: FAQ ID, name: id, widget: string, hint: '保存済みの ID は変更できません。' }
+              - { label: 関連作品スラッグ, name: gameSlug, widget: string, required: false }
+              - { label: 表示順, name: order, widget: number, value_type: int, min: 0, default: 0 }
+              - { label: 公開候補, name: publication, widget: select, options: [draft, ready], default: draft }
+              - { label: Web 承認番号, name: webApprovalRef, widget: string, required: false }
+              - { label: 質問, name: question, widget: object, fields: *bilingual-text }
+              - { label: 回答, name: answer, widget: object, fields: *bilingual-text }
+              - { label: 更新日（YYYY-MM-DD）, name: updatedDate, widget: string, required: false }
+              - label: サイト内リンク
+                name: link
+                widget: object
+                required: false
+                fields:
+                  - label: リンクの表示名
+                    name: label
+                    widget: object
+                    required: false
+                    fields:
+                      - { label: 日本語の表示名, name: ja, widget: string, required: false }
+                      - { label: 英語の表示名, name: en, widget: string, required: false }
+                  - label: リンク先
+                    name: path
+                    widget: object
+                    required: false
+                    fields:
+                      - { label: 日本語パス, name: ja, widget: string, required: false }
+                      - { label: 英語パス, name: en, widget: string, required: false }
+
+  - name: legal
+    label: プライバシーポリシー（日英）
+    folder: src/content/legal
+    extension: md
+    format: site-markdown
+    create: true
+    limit: 1
+    delete: false
+    publish: false
+    i18n: true
+    slug: privacy
+    slug_collision: reject
+    editor: *no-preview
+    fields:
+      - *shared-version
+      - { <<: *shared-publication, i18n: true }
+      - { <<: *shared-approval, i18n: true }
+      - *title
+      - { label: 改定日（YYYY-MM-DD）, name: revisedDate, widget: string, i18n: true }
+      - *seo
+      - *body
+
+  - name: media
+    label: 承認済み素材（日英）
+    delete: false
+    publish: false
+    editor: *no-preview
+    files:
+      - name: registry
+        label: 素材レジストリ
+        file: src/content/media/registry.json
+        format: json
+        fields:
+          - *version
+          - label: 承認済み素材
+            name: items
+            widget: list
+            summary: '{{fields.id}} · {{fields.caption.ja}}'
+            hint: 'キャプションと代替テキストを編集できます。素材登録は承認後に Git PR で行います。'
+            default: []
+            required: false
+            allow_add: false
+            allow_remove: false
+            allow_reorder: false
+            fields:
+              - { label: 素材 ID, name: id, widget: read-only }
+              - { label: 公開パス, name: path, widget: read-only }
+              - { label: 種別, name: kind, widget: hidden }
+              - { label: 幅, name: width, widget: hidden }
+              - { label: 高さ, name: height, widget: hidden }
+              - { label: 台帳番号, name: licenseRecordId, widget: hidden }
+              - { label: GitHub 承認, name: githubApproved, widget: hidden }
+              - { label: Web 承認, name: webApproved, widget: hidden }
+              - { label: GitHub 承認番号, name: githubApprovalRef, widget: hidden }
+              - { label: Web 承認番号, name: webApprovalRef, widget: hidden }
+              - { label: キャプション, name: caption, widget: object, fields: *bilingual-text }
+              - label: 代替テキスト
+                name: alt
+                widget: object
+                hint: '装飾画像の代替テキストは日英とも空欄にしてください。'
+                fields:
+                  - { label: 日本語の代替テキスト, name: ja, widget: string, default: '', required: false }
+                  - { label: 英語の代替テキスト, name: en, widget: string, default: '', required: false }
