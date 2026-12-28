@@ -38,12 +38,13 @@ jobs:
       - run: npm ci --prefix cms-prototype
       - run: npm run check
       - run: npm run build
-      - name: Verify PHP and the fixed-SHA release layout
+      - name: Verify PHP and isolated release deployment
         run: |
           php --version
+          rsync --version
           php cms-prototype/oauth/broker.test.php
           find cms-production -name '*.php' -print0 | xargs -0 -n1 php -l
           node --test cms-production/tests/release.test.mjs
       - run: npx playwright install --with-deps --only-shell chromium
-      - run: npm test
-      - run: npx playwright test -c cms-production/playwright.config.ts
+      - run: npm test -- --reporter=dot,github
+      - run: npx playwright test -c cms-production/playwright.config.ts --reporter=dot,github

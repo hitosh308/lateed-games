@@ -129,7 +129,7 @@ export async function stageCms(destination) {
   await copyFile(join(root, 'cms-prototype/oauth/broker.php'), join(privateDir, 'broker.php'));
   await chmod(join(privateDir, 'oauth.example.json'), 0o600);
   await mkdir(join(destination, 'docs'));
-  for (const file of ['WEB-010A-owner.md', 'WEB-010A-acceptance.md', 'WEB-010C-owner.md']) {
+  for (const file of ['WEB-010A-owner.md', 'WEB-010A-acceptance.md', 'WEB-010C-owner.md', 'WEB-012-owner.md']) {
     await copyFile(join(root, 'docs/cms-production', file), join(destination, 'docs', file));
   }
 }

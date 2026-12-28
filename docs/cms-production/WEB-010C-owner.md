@@ -22,7 +22,7 @@
 ## CMS 更新
 
 1. WEB-010C の実装 PR、`verify`、オーナー承認を確認する。承認後にマージし、対象の完全 SHA と、その SHA に対する `main` の push CI 成功を記録する。
-2. WEB-012 の正式 release 統合と配備承認を確認する。承認済み SHA を指定し、WEB-010A の手順 3–4 に沿って `--with-cms` の成果物を生成する。CMS ZIP の SHA-256 と ZIP 内の `source-sha.txt` を照合する。`package.mjs` 単体の出力はレビュー用。
+2. [WEB-012 オーナー操作手順](WEB-012-owner.md) に沿って承認済み SHA から `--cms-only` で ZIP を生成する。CMS ZIP の SHA-256 と ZIP 内の `source-sha.txt` を照合する。`package.mjs` 単体の出力はレビュー用。
 3. オーナーの編集を止め、稼働版の完全 SHA、承認済み ZIP のハッシュ、`admin/`、`cms-oauth/`、対応する非公開 PHP を公開領域外へ退避する。現行の認証設定と権限を記録する。
 4. ステージングした `admin/` 一式を切り替える。版が混ざらないよう、`index.html`、`editor.js`、`config.yml`、`vendor/`、`.htaccess` を同じ ZIP から配備する。OAuth PHP の差分がある版を配備する場合は WEB-010A に沿って公開入口と非公開 PHP を同じ版に揃える。既存の `oauth.json` とセッションディレクトリを使う。
 5. オーナーの認可でログインし、日英作品・設定・素材が読み込まれること、アップロードが表示されないことを公開データの閲覧で確認する。承認した原稿の最初の更新はワークフローの PR と `verify` を確認する。公開サイトの更新は別途、固定 SHA の静的配備手順を使う。 [WEB-010A 配備手順](WEB-010A-owner.md)

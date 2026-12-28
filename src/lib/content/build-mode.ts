@@ -19,9 +19,3 @@ export function readBuildOptions(env: NodeJS.ProcessEnv = process.env, now = new
   if (!isIsoDate(today)) throw new Error('SITE_BUILD_DATE must be a valid YYYY-MM-DD date in JST');
   return { mode, today };
 }
-
-export function requirePreview(mode: BuildMode) {
-  if (mode === 'release') {
-    throw new Error('Release is closed (WEB-007B): placeholder routes and WEB-012 publication gates are pending.');
-  }
-}

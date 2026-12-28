@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { access, cp, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -33,11 +34,7 @@ test('WEB-011 release fixture generates public canonical URLs with localized OGP
         cp(join(root, path), join(temp, path), { recursive: true })),
       linkFixturePackages(root, temp),
     ]);
-    await expect(build()).rejects.toThrow('Release is closed');
-    // Open the gate solely in the disposable checkout. All other build checks still run.
-    const config = join(temp, 'astro.config.mjs');
-    const source = await readFile(config, 'utf8');
-    await writeFile(config, source.replace('        requirePreview(readBuildOptions().mode);\n', ''));
+    await expect(build()).rejects.toThrow('release requires approved Japanese and English privacy pages');
 
     const input = fixtureInput();
     const records = [
@@ -69,7 +66,33 @@ test('WEB-011 release fixture generates public canonical URLs with localized OGP
     await expect(build()).rejects.toThrow('[publishDate]: future publication dates are not supported');
     await expect(access(xml)).rejects.toMatchObject({ code: 'ENOENT' });
     await rm(join(temp, 'src/content/posts/en/future.md'));
-    await build();
+    const sha = 'a'.repeat(40);
+    const home = join(temp, 'home');
+    const staging = join(home, 'lateed-games-releases');
+    const web = join(home, 'www/lateed-games');
+    await mkdir(staging, { recursive: true });
+    await mkdir(web, { recursive: true });
+    const builder = join(root, 'cms-production/build-release.mjs');
+    const site = join(staging, sha);
+    // Run the official build/staging steps with an isolated approval fixture.
+    await exec(process.execPath, ['--input-type=module', '-e', `
+      const { buildStatic } = await import(process.argv[2]);
+      const [checkout, site, sha] = process.argv.slice(3);
+      await buildStatic(checkout, site, sha, {
+        headSha: sha, event: 'push', headBranch: 'main', status: 'completed', conclusion: 'success',
+        url: 'https://github.com/hitosh308/lateed-games/actions/runs/1',
+      });
+    `, 'web012-fixture', builder, temp, site, sha], {
+      env: { ...process.env, SITE_BUILD_MODE: 'preview', SITE_BUILD_DATE: 'invalid', ASTRO_TELEMETRY_DISABLED: '1' },
+    });
+    const digest = createHash('sha256').update(await readFile(join(site, 'release.json'))).digest('hex');
+    await exec('sh', [join(root, 'cms-production/deploy-static.sh'), '--apply', sha, digest], {
+      env: { ...process.env, HOME: home },
+    });
+    expect(await readFile(join(web, 'sitemap.xml'))).toEqual(await readFile(xml));
+    expect(await readFile(join(web, 'trailers/the-last-world/en.vtt'))).toEqual(
+      await readFile(join(dist, 'trailers/the-last-world/en.vtt')),
+    );
 
     expect(await readFile(join(dist, 'robots.txt'), 'utf8')).toBe(
       `User-agent: *\nAllow: /\nSitemap: ${origin}/sitemap.xml\n`,

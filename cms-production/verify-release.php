@@ -2,10 +2,22 @@
 
 declare(strict_types=1);
 
-const STATIC_ROOT_FILES = ['index.html', '404.html'];
-const STATIC_ROOT_DIRECTORIES = ['_astro', 'ja', 'en'];
-const STATIC_NAME = '[a-zA-Z0-9_-][a-zA-Z0-9_.-]*';
-const STATIC_EXTENSION = '/\.(?:html|css|js|mjs|json|txt|xml|svg|ico|png|jpe?g|webp|avif|gif|woff2?)\z/i';
+function staticLayout(): array
+{
+    static $layout;
+    return $layout ??= json_decode(file_get_contents(__DIR__ . '/release-layout.json'), true, flags: JSON_THROW_ON_ERROR);
+}
+
+function staticName(string $name): bool
+{
+    return preg_match('~\A' . staticLayout()['name'] . '\z~', $name) === 1;
+}
+
+function staticAsset(string $root, string $name): bool
+{
+    $extensions = staticLayout()['directories'][$root] ?? null;
+    return $extensions !== null && preg_match('~\.(?:' . $extensions . ')\z~i', $name) === 1;
+}
 
 function digest(string $path): string
 {
@@ -33,15 +45,20 @@ function readManifest(string $contents): array
 
     $files = [];
     foreach (explode("\n", substr($contents, 0, -1)) as $line) {
-        if (!preg_match('~\A([a-f0-9]{64})  (' . STATIC_NAME . '(?:/' . STATIC_NAME . ')*)\z~', $line, $match)) {
+        if (!preg_match('~\A([a-f0-9]{64})  (.+)\z~', $line, $match)) {
             throw new RuntimeException('Malformed manifest entry or invalid static path.');
         }
 
         [, $hash, $path] = $match;
-        $root = explode('/', $path, 2);
-        $allowed = count($root) === 1
-            ? in_array($path, STATIC_ROOT_FILES, true)
-            : in_array($root[0], STATIC_ROOT_DIRECTORIES, true) && preg_match(STATIC_EXTENSION, $path) === 1;
+        $segments = explode('/', $path);
+        foreach ($segments as $name) {
+            if (!staticName($name)) {
+                throw new RuntimeException('Malformed manifest entry or invalid static path.');
+            }
+        }
+        $allowed = count($segments) === 1
+            ? in_array($path, staticLayout()['files'], true)
+            : staticAsset($segments[0], basename($path));
         if (!$allowed || isset($files[$path])) {
             throw new RuntimeException('Unexpected or duplicate manifest path: ' . $path);
         }
@@ -50,7 +67,7 @@ function readManifest(string $contents): array
     return $files;
 }
 
-function verifyStatic(string $static, array $files): void
+function verifyStatic(string $static, array $files, bool $live = false): void
 {
     $directories = ['' => true];
     foreach (array_keys($files) as $file) {
@@ -59,12 +76,12 @@ function verifyStatic(string $static, array $files): void
         }
     }
 
-    foreach (STATIC_ROOT_FILES as $file) {
+    foreach (staticLayout()['files'] as $file) {
         if (!isset($files[$file])) {
             throw new RuntimeException('Required manifest file missing: ' . $file);
         }
     }
-    foreach (STATIC_ROOT_DIRECTORIES as $directory) {
+    foreach (array_keys(staticLayout()['directories']) as $directory) {
         if (!isset($directories[$directory])) {
             throw new RuntimeException('Required manifest directory missing: ' . $directory);
         }
@@ -74,8 +91,11 @@ function verifyStatic(string $static, array $files): void
     while ($pending !== []) {
         $directory = array_pop($pending);
         $base = $directory === '' ? $static : $static . '/' . $directory;
-        foreach (entries($base) as $name) {
-            if (!preg_match('~\A' . STATIC_NAME . '\z~', $name)) {
+        $names = $live && $directory === ''
+            ? [...staticLayout()['files'], ...array_keys(staticLayout()['directories'])]
+            : entries($base);
+        foreach ($names as $name) {
+            if (!staticName($name)) {
                 throw new RuntimeException('Invalid name in the static tree.');
             }
             $path = $directory === '' ? $name : $directory . '/' . $name;
@@ -101,7 +121,7 @@ function verifyStatic(string $static, array $files): void
     }
 }
 
-function verifyRelease(string $site, string $sha, string $approvedMetadataHash): void
+function verifyRelease(string $site, string $sha, string $approvedMetadataHash): array
 {
     if (realpath($site) !== $site || !is_dir($site)) {
         throw new RuntimeException('Expected an absolute, canonical release directory.');
@@ -124,12 +144,59 @@ function verifyRelease(string $site, string $sha, string $approvedMetadataHash):
     }
     $release = json_decode($metadata, true, flags: JSON_THROW_ON_ERROR);
     $manifest = file_get_contents($manifestFile);
+    if (($release['mode'] ?? null) !== 'release'
+        || !is_string($release['ci'] ?? null)
+        || !preg_match('~\Ahttps://github\.com/hitosh308/lateed-games/actions/runs/[0-9]+\z~', $release['ci'])) {
+        throw new RuntimeException('Expected production release metadata.');
+    }
     if (($release['sha'] ?? null) !== $sha || !is_string($release['manifestSha256'] ?? null)
         || $manifest === false || !hash_equals($release['manifestSha256'], hash('sha256', $manifest))) {
         throw new RuntimeException('Release SHA or manifest digest mismatch.');
     }
 
-    verifyStatic($static, readManifest($manifest));
+    $files = readManifest($manifest);
+    verifyStatic($static, $files);
+    if (file_get_contents($static . '/robots.txt') !== staticLayout()['robots']) {
+        throw new RuntimeException('Expected release robots.txt. Preview cannot be deployed.');
+    }
+    return $files;
+}
+
+function checkLiveDirectory(string $directory, string $root): void
+{
+    foreach (entries($directory) as $name) {
+        $path = $directory . '/' . $name;
+        if (!staticName($name) || is_link($path)) {
+            throw new RuntimeException('Unsafe entry in managed live directory: ' . $path);
+        }
+        if (is_dir($path)) {
+            checkLiveDirectory($path, $root);
+        } elseif (!staticAsset($root, $name) || !is_file($path) || stat($path)['nlink'] !== 1) {
+            throw new RuntimeException('Unexpected file in managed live directory: ' . $path);
+        }
+    }
+}
+
+function checkLive(string $web): void
+{
+    if (realpath($web) !== $web || !is_dir($web)) {
+        throw new RuntimeException('Expected the canonical live directory.');
+    }
+    foreach ([...staticLayout()['files'], 'release.json'] as $file) {
+        $path = $web . '/' . $file;
+        if (is_link($path) || (file_exists($path) && (!is_file($path) || stat($path)['nlink'] !== 1))) {
+            throw new RuntimeException('Unexpected live file type: ' . $path);
+        }
+    }
+    foreach (array_keys(staticLayout()['directories']) as $root) {
+        $path = $web . '/' . $root;
+        if (is_link($path) || (file_exists($path) && !is_dir($path))) {
+            throw new RuntimeException('Unexpected live directory type: ' . $path);
+        }
+        if (is_dir($path)) {
+            checkLiveDirectory($path, $root);
+        }
+    }
 }
 
 if (PHP_SAPI !== 'cli') {
@@ -138,10 +205,28 @@ if (PHP_SAPI !== 'cli') {
 }
 
 try {
-    if ($argc !== 4 || !preg_match('/\A[a-f0-9]{40}\z/', $argv[2]) || !preg_match('/\A[a-f0-9]{64}\z/', $argv[3])) {
-        throw new RuntimeException('Usage: php verify-release.php ABSOLUTE_SITE_DIR APPROVED_COMMIT APPROVED_RELEASE_JSON_SHA256');
+    if ($argc === 2 && in_array($argv[1], ['--files', '--directories'], true)) {
+        $layout = staticLayout();
+        $roots = $argv[1] === '--files' ? $layout['files'] : array_keys($layout['directories']);
+        fwrite(STDOUT, implode("\n", $roots) . PHP_EOL);
+        exit;
     }
-    verifyRelease($argv[1], $argv[2], $argv[3]);
+
+    if (!in_array($argc, [4, 6], true)
+        || !preg_match('/\A[a-f0-9]{40}\z/', $argv[2]) || !preg_match('/\A[a-f0-9]{64}\z/', $argv[3])
+        || ($argc === 6 && !in_array($argv[4], ['--check-live', '--verify-live'], true))) {
+        throw new RuntimeException('Usage: php verify-release.php ABSOLUTE_SITE_DIR APPROVED_COMMIT APPROVED_RELEASE_JSON_SHA256 [--check-live|--verify-live WEB_DIR]');
+    }
+    $files = verifyRelease($argv[1], $argv[2], $argv[3]);
+    if ($argc === 6) {
+        checkLive($argv[5]);
+        if ($argv[4] === '--verify-live') {
+            verifyStatic($argv[5], $files, live: true);
+            if (!hash_equals($argv[3], digest($argv[5] . '/release.json'))) {
+                throw new RuntimeException('Live release metadata differs from the approved SHA-256.');
+            }
+        }
+    }
     fwrite(STDOUT, 'Release verified: ' . $argv[2] . PHP_EOL);
 } catch (Throwable $error) {
     fwrite(STDERR, 'Release rejected: ' . $error->getMessage() . PHP_EOL);

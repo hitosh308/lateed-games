@@ -36,9 +36,9 @@ test('W7-D01/D02/D05/D09 builds an article and its untranslated route, and refus
         await writeFile(join(games, slug + '.md'), sample.replaceAll('THE LAST WORLD', 'Fixture game'));
       }
     }
-    await expect(build('release')).rejects.toThrow('Release is closed');
+    await expect(build('release')).rejects.toThrow('release requires approved Japanese and English privacy pages');
     await expect(build('bad')).rejects.toThrow('SITE_BUILD_MODE');
-    await expect(access(join(temp, 'dist'))).rejects.toThrow();
+    await expect(access(join(temp, 'dist/sitemap.xml'))).rejects.toThrow();
 
     await build('preview');
     const readPage = (path: string) => readFile(join(temp, 'dist', path, 'index.html'), 'utf8');

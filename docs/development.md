@@ -18,7 +18,7 @@
 2. `node --version` と `npm --version` が上の表と一致することを確認し、`npm ci` を実行します。
 3. `npm run check` で Astro と TypeScript を検査し、`npm run build` で `dist/` にプレビュー用静的ファイルを生成します。
 
-プレビューは全ページ noindex です。利用者の言語選択のみをブラウザーの `lateed-language` キーに保存します。正式公開の条件と `SITE_BUILD_MODE=release` の制御は [データ契約](web-contract.md#ビルドと-web-012-への引き継ぎ) を参照してください。
+プレビューは全ページ noindex です。利用者の言語選択のみをブラウザーの `lateed-language` キーに保存します。正式公開の条件と `SITE_BUILD_MODE=release` の制御は [データ契約](web-contract.md#ビルドと正式-release) を参照してください。
 
 URLの末尾スラッシュに対応するため、各ページはディレクトリ内の `index.html` に出力されます。404用のファイルは `dist/404.html` です。将来さくらインターネット スタンダードへ配備する際は、存在しないURLがこのファイルをHTTP 404で返すようにサーバー側の動作を確認します。
 
@@ -46,7 +46,7 @@ npm audit
 
 `main` 宛て PR と `main` への push で、GitHub-hosted Linux runner の `verify` が型チェック、静的ビルド、Chromium、PHP 認証モックと固定 SHA の配備成果物を検査します。npm のダウンロードキャッシュを使用し、GitHub トークンの権限は `contents: read` です。
 
-本番 CMS の試験には PHP 8.2 以上、OpenSSL、Chrome/Chromium を使います。CMS のブラウザー試験はパッケージ用の同じファイルを展開し、ループバックの HTTPS 経由で PHP の認証入口と GitHub モックを通します。
+本番 CMS と静的配備の試験には PHP 8.2 以上、rsync、OpenSSL、Chrome/Chromium を使います。CMS のブラウザー試験はパッケージ用の同じファイルを展開し、ループバックの HTTPS 経由で PHP の認証入口と GitHub モックを通します。
 
 ```sh
 npm ci --prefix cms-prototype
@@ -85,7 +85,7 @@ npx playwright test -c cms-production/playwright.config.ts
 ## 公開リポジトリの取り扱い
 
 - コミット前に差分を見て、認証情報、秘密鍵、アクセストークン、未公開のゲーム情報やシナリオが含まれていないことを確認します。
-- `public/` と `dist/` の内容は公開可能なものに限ります。プレビューは noindex とし、Cloud の認証付き HTTP プレビューで共有します。公開前に [WEB-012 の配備統合](web-contract.md#ビルドと-web-012-への引き継ぎ) を完了させます。
+- `public/` と `dist/` の内容は公開可能なものに限ります。プレビューは noindex とし、Cloud の認証付き HTTP プレビューで共有します。正式公開には [WEB-012 のオーナー操作手順](cms-production/WEB-012-owner.md) を使用します。
 - 依存関係の更新時は `npm audit` を実行し、解消できない脆弱性の重大度と影響をPRに記録します。
 - Astro 7.5.3 の SVG 最適化が使う `svgo@4.1.0` には、脆弱性対応のため `css-select@7.0.0` と `css-what@8.1.0` を指定しています。Astro または SVGO の更新時に解決バージョンを確認し、上流で解消されたら上書きを削除します。
 
