@@ -210,26 +210,49 @@ test.describe('denied authorization', () => {
   });
 });
 
-test('the callback diagnoses delivery to a responding opener', async ({ cms: { page } }) => {
-  await page.goto(origin + '/admin/');
-  const popupEvent = page.waitForEvent('popup');
-  await page.evaluate(path => {
-    const popup = window.open(path, '_blank');
-    window.addEventListener('message', event => {
-      if (event.origin !== location.origin || event.source !== popup) return;
-      if (event.data === 'authorizing:github') {
-        popup?.postMessage(event.data, location.origin);
-      }
+for (const invalidField of ['origin', 'source', 'data'] as const) {
+  test(`the callback rejects a handshake with invalid ${invalidField} and sends after a valid reply`, async ({ cms: { page } }) => {
+    await page.goto(origin + '/admin/');
+    const popupEvent = page.waitForEvent('popup');
+    await page.evaluate(path => {
+      const popup = window.open(path, '_blank');
+      window.addEventListener('message', event => {
+        if (event.origin !== location.origin || event.source !== popup) return;
+        if (event.data === 'fixture:reply-to-handshake') {
+          popup?.postMessage('authorizing:github', location.origin);
+        }
+        if (typeof event.data === 'string' && event.data.startsWith('authorization:github:success:')) {
+          document.documentElement.dataset.authorizationResult = 'received';
+        }
+      });
+    }, startPath);
+    const popup = await popupEvent;
+    await expect(popup.locator('#github')).toHaveText('GITHUB_AUTHORIZED');
+    await expect(popup.locator('#verification')).toHaveText('VERIFICATION_OK');
+    await expect(popup.locator('#opener')).toHaveText('OPENER_PRESENT');
+    await expect(popup.locator('#handshake')).toHaveText('HANDSHAKE_WAITING');
+
+    // Exercise one guard at a time while keeping the other message fields valid.
+    await popup.evaluate(field => {
+      window.dispatchEvent(new MessageEvent('message', {
+        origin: field === 'origin' ? 'https://unexpected.example.invalid' : location.origin,
+        source: field === 'source' ? window : window.opener,
+        data: field === 'data' ? 'unexpected' : 'authorizing:github',
+      }));
+    }, invalidField);
+    await expect(popup.locator('#handshake')).toHaveText('HANDSHAKE_WAITING');
+    await expect(popup.locator('#result')).toHaveText('RESULT_NOT_SENT');
+    await expect(page.locator('html')).not.toHaveAttribute('data-authorization-result');
+
+    await popup.evaluate(() => {
+      window.opener.postMessage('fixture:reply-to-handshake', location.origin);
     });
-  }, startPath);
-  const popup = await popupEvent;
-  await expect(popup.locator('#github')).toHaveText('GITHUB_AUTHORIZED');
-  await expect(popup.locator('#verification')).toHaveText('VERIFICATION_OK');
-  await expect(popup.locator('#opener')).toHaveText('OPENER_PRESENT');
-  await expect(popup.locator('#handshake')).toHaveText('HANDSHAKE_CONFIRMED');
-  await expect(popup.locator('#result')).toHaveText('RESULT_DISPATCHED');
-  await expect(popup.locator('body')).not.toContainText(token);
-});
+    await expect(popup.locator('#handshake')).toHaveText('HANDSHAKE_CONFIRMED');
+    await expect(popup.locator('#result')).toHaveText('RESULT_DISPATCHED');
+    await expect(page.locator('html')).toHaveAttribute('data-authorization-result', 'received');
+    await expect(popup.locator('body')).not.toContainText(token);
+  });
+}
 
 test('the callback reports a handshake timeout without sending a result', async ({ cms: { page, github } }) => {
   await page.clock.install();
