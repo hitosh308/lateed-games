@@ -213,6 +213,25 @@ foreach ([
     rejects(fn () => exchange($ownerConfig, $callback, $ownerVerifier, $transport), "Owner mode accepted $case");
 }
 
+foreach ([
+    [ExchangeStage::Authorization, ['error' => 'access_denied'], $ownerTransport],
+    [ExchangeStage::Token, $callback, fn () => throw new \RuntimeException('Mock exchange failure')],
+    [ExchangeStage::User, $callback, mockGitHub($ownerResponse, ['id' => 43] + $account, $ownerRepo, $ownerVerifier)],
+    [ExchangeStage::Installation, $callback, mockGitHub($ownerResponse, $account, $ownerRepo, $ownerVerifier, $appEndpoints)],
+    [ExchangeStage::InstallationRepositories, $callback, mockGitHub($ownerResponse, $account, $ownerRepo, $ownerVerifier, [
+        $repositoriesPath => ['total_count' => 0, 'repositories' => []],
+    ] + $ownerEndpoints)],
+    [ExchangeStage::Repository, $callback, mockGitHub($ownerResponse, $account, ['private' => true] + $ownerRepo, $ownerVerifier, $ownerEndpoints)],
+] as [$expected, $params, $transport]) {
+    $stage = null;
+    try {
+        exchange($ownerConfig, $params, $ownerVerifier, $transport, $stage);
+        throw new LogicException('Accepted request at ' . $expected->value);
+    } catch (\RuntimeException) {
+        check($stage === $expected, 'Unexpected diagnostic stage for ' . $expected->value);
+    }
+}
+
 $success = popup($settings['origin'], $ownerToken, 'test-nonce');
 $error = popup($settings['origin'], null, 'test-nonce');
 check(str_contains($success, 'authorizing:github'), 'Missing Decap handshake');

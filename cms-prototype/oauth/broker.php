@@ -16,6 +16,16 @@ const STATE_TTL = 300;
 
 final class OAuthRejected extends RuntimeException {}
 
+enum ExchangeStage: string
+{
+    case Authorization = 'E_GITHUB_AUTHORIZATION';
+    case Token = 'E_TOKEN_EXCHANGE';
+    case User = 'E_USER_CHECK';
+    case Installation = 'E_APP_INSTALLATION';
+    case InstallationRepositories = 'E_APP_REPOSITORIES';
+    case Repository = 'E_REPOSITORY_ACCESS';
+}
+
 function base64url(string $value): string
 {
     return rtrim(strtr(base64_encode($value), '+/', '-_'), '=');
@@ -113,13 +123,20 @@ function consumeState(array &$session, array $query, int $now): string
     return $pending['verifier'];
 }
 
-function exchange(array $config, array $query, string $verifier, callable $github): string
-{
+function exchange(
+    array $config,
+    array $query,
+    string $verifier,
+    callable $github,
+    ?ExchangeStage &$stage = null,
+): string {
+    $stage = ExchangeStage::Authorization;
     $code = $query['code'] ?? null;
     if (isset($query['error']) || !is_string($code) || !preg_match('/\A[A-Za-z0-9_-]{1,256}\z/D', $code)) {
         throw new OAuthRejected('GitHub did not authorize the request.');
     }
 
+    $stage = ExchangeStage::Token;
     $result = $github(TOKEN, [
         'client_id' => $config['client_id'],
         'client_secret' => $config['client_secret'],
@@ -147,6 +164,7 @@ function exchange(array $config, array $query, string $verifier, callable $githu
         }
     }
 
+    $stage = ExchangeStage::User;
     $user = $github(API . '/user', null, $token);
     $allowed = $ownerMode
         ? isOwner($user, $config['owner_id'])
@@ -156,9 +174,10 @@ function exchange(array $config, array $query, string $verifier, callable $githu
     }
 
     if ($appMode) {
-        assertAppInstallation($config, $token, $github);
+        assertAppInstallation($config, $token, $github, $stage);
     }
 
+    $stage = ExchangeStage::Repository;
     $repo = $github(API . '/repos/' . $config['repository'], null, $token);
     $name = $repo['full_name'] ?? null;
     $permissions = $repo['permissions'] ?? [];
@@ -186,8 +205,9 @@ function isOwner(mixed $account, int $ownerId): bool
     return is_array($account) && ($account['id'] ?? null) === $ownerId && ($account['type'] ?? null) === 'User';
 }
 
-function assertAppInstallation(array $config, string $token, callable $github): void
+function assertAppInstallation(array $config, string $token, callable $github, ?ExchangeStage &$stage = null): void
 {
+    $stage = ExchangeStage::Installation;
     $installations = $github(API . '/user/installations?per_page=2', null, $token);
     $items = $installations['installations'] ?? null;
     $installation = $items[0] ?? [];
@@ -209,6 +229,7 @@ function assertAppInstallation(array $config, string $token, callable $github): 
         throw new OAuthRejected('GitHub App must be installed on the owner account.');
     }
 
+    $stage = ExchangeStage::InstallationRepositories;
     $repositories = $github(API . '/user/installations/' . $config['installation_id'] . '/repositories?per_page=2', null, $token);
     $items = $repositories['repositories'] ?? null;
     if (
@@ -220,16 +241,25 @@ function assertAppInstallation(array $config, string $token, callable $github): 
     }
 }
 
+function popupMessage(?string $token, ?ExchangeStage $failureStage = null): string
+{
+    if ($token !== null) {
+        return 'authorization:github:success:' . json_encode(['token' => $token, 'provider' => 'github'], JSON_THROW_ON_ERROR);
+    }
+    $message = 'GitHub authorization failed.';
+    if ($failureStage !== null) {
+        $message .= ' ' . $failureStage->value;
+    }
+    return 'authorization:github:error:' . json_encode(['message' => $message], JSON_THROW_ON_ERROR);
+}
+
 function popup(string $origin, ?string $token, string $nonce, string $title = 'GitHub 認証 | CMS 技術試作'): string
 {
     $handshake = 'authorizing:github';
-    $message = $token === null
-        ? 'authorization:github:error:{"message":"GitHub authorization failed."}'
-        : 'authorization:github:success:' . json_encode(['token' => $token, 'provider' => 'github'], JSON_THROW_ON_ERROR);
     $encode = fn (string $value) => json_encode($value, JSON_HEX_TAG | JSON_THROW_ON_ERROR);
     $jsOrigin = $encode($origin);
     $jsHandshake = $encode($handshake);
-    $jsMessage = $encode($message);
+    $jsMessage = $encode(popupMessage($token));
     $htmlTitle = htmlspecialchars($title, ENT_QUOTES, 'UTF-8');
 
     return <<<HTML

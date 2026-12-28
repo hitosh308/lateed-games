@@ -11,6 +11,7 @@ header('X-Content-Type-Options: nosniff');
 header('X-Frame-Options: DENY');
 header('X-Robots-Tag: noindex, nofollow');
 
+$failure = 'E_REQUEST_CONTEXT';
 try {
     $route = basename(__FILE__);
     $webRoot = realpath($_SERVER['DOCUMENT_ROOT'] ?? '');
@@ -26,6 +27,7 @@ try {
         throw new RuntimeException();
     }
 
+    $failure = 'E_CONFIG';
     $private = dirname($webRoot, 2) . '/lateed-games-private';
     if (
         realpath($private) !== $private || !is_dir($private) || (fileperms($private) & 0777) !== 0700
@@ -35,7 +37,7 @@ try {
     }
 
     require $private . '/http.php';
-    Lateed\CmsProduction\handle($route, $private);
+    Lateed\CmsProduction\handle($route, $private, $failure);
 } catch (Throwable) {
     if (session_status() === PHP_SESSION_ACTIVE) {
         session_abort();
@@ -43,5 +45,5 @@ try {
     http_response_code(403);
     header("Content-Security-Policy: default-src 'none'; frame-ancestors 'none'");
     header('Content-Type: text/plain; charset=utf-8');
-    echo 'Request denied.';
+    echo "Request denied.\n$failure\n";
 }

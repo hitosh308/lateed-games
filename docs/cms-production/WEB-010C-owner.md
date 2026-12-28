@@ -27,6 +27,25 @@
 4. ステージングした `admin/` 一式を切り替える。版が混ざらないよう、`index.html`、`editor.js`、`config.yml`、`vendor/`、`.htaccess` を同じ ZIP から配備する。OAuth PHP の差分がある版を配備する場合は WEB-010A に沿って公開入口と非公開 PHP を同じ版に揃える。既存の `oauth.json` とセッションディレクトリを使う。
 5. オーナーの認可でログインし、日英作品・設定・素材が読み込まれること、アップロードが表示されないことを公開データの閲覧で確認する。承認した原稿の最初の更新はワークフローの PR と `verify` を確認する。公開サイトの更新は別途、固定 SHA の静的配備手順を使う。 [WEB-010A 配備手順](WEB-010A-owner.md)
 
+### WEB-010C-AUTH-DIAG01 の適用と iPhone での確認
+
+1. 上の CMS 更新手順で承認済みの `--cms-only` ZIP を使う。更新前に公開側の `cms-oauth/{auth,callback}.php` と非公開側の `{http,broker}.php` を公開領域外に退避し、この 4 ファイルを同じ ZIP から同時期に切り替える。非公開 PHP の権限は 0600 とする。対応する `admin/` 一式も同じ版に揃え、既存の `oauth.json` と `sessions/` を使う。 [配置表と権限](WEB-010A-owner.md)
+2. iPhone の Safari で元の `/admin/` を開いたまま、GitHub ログインを 1 回実行する。ログインできれば作品一覧が表示される。認証エラーが届いた場合、CMS 側のエラー末尾に失敗段階のコードが表示される。ログインボタンのままなら、GitHub から戻ったタブで「認証診断」を読む。`HANDSHAKE_WAITING` のときは、そのタブを前面にして約 15 秒待つ。結果が届くと CMS がポップアップを閉じる場合がある。
+3. 再現時は画面の固定コードと、元の CMS がログインボタン・エラー・一覧のどれを表示したかだけを控える。URL、ページソース、Cookie や通信内容の採取は不要。PC での比較も同じ手順で行う。パラメーターなしの `/cms-oauth/callback.php` は HTTP 403 と `E_CALLBACK_STATE_MISSING` を返す。
+4. この版を切り戻す場合は下の手順に沿い、退避した `admin/` と公開入口 2 ファイル・非公開 PHP 2 ファイルを対応する前版に揃える。切戻し後のログイン結果を確認する。更新前にも iPhone で発生していた事象は、前版に戻すと再現する可能性がある。
+
+| 表示コード | 到達段階 |
+| --- | --- |
+| `GITHUB_AUTHORIZED` / `GITHUB_NOT_AUTHORIZED` / `GITHUB_UNCONFIRMED` | GitHub のトークン検証まで通過 / GitHub の認可エラーまたは認可コード不備 / トークン取得・検証で失敗し認可結果を確定できない |
+| `VERIFICATION_OK` | トークン、ユーザー、App インストール、リポジトリの検証が完了 |
+| `E_GITHUB_AUTHORIZATION` / `E_TOKEN_EXCHANGE` | 認可コールバック / トークン交換・検証で失敗 |
+| `E_USER_CHECK` / `E_APP_INSTALLATION` / `E_APP_REPOSITORIES` / `E_REPOSITORY_ACCESS` | ユーザー・オーナー / App インストールと権限 / インストール対象 / 公開リポジトリと書き込み権限の確認で失敗。それぞれの GitHub API 呼び出しの失敗を含む |
+| `OPENER_PRESENT` / `OPENER_MISSING` / `OPENER_UNCHECKED` | 元ウィンドウ参照あり / 参照なし / 診断スクリプトの初期表示 |
+| `HANDSHAKE_NOT_STARTED` / `HANDSHAKE_WAITING` / `HANDSHAKE_CONFIRMED` / `HANDSHAKE_TIMEOUT` / `HANDSHAKE_SEND_FAILED` | 未開始 / 応答待ち / 元の CMS から正しい応答を受信 / 待ち時間内に応答を確認できず / handshake の送信呼び出しで失敗 |
+| `RESULT_NOT_SENT` / `RESULT_DISPATCHED` / `RESULT_SEND_FAILED` | 未送信 / 認証結果の `postMessage` 呼び出しが完了 / 呼び出しで失敗。CMS 側の受信とログイン完了は元の画面で確認する |
+| `E_REQUEST_CONTEXT` / `E_CONFIG` / `E_START_REQUEST` / `E_SESSION` / `E_CALLBACK_RESPONSE` | HTTP 403。入口条件 / 非公開設定の読み込み / 認証開始条件 / セッション処理 / コールバック応答の生成で失敗 |
+| `E_CALLBACK_STATE_MISSING` / `E_CALLBACK_SESSION_MISSING` / `E_CALLBACK_STATE_INVALID` | HTTP 403。照合用パラメーター欠落 / セッション識別子欠落 / 照合失敗（期限切れ・再利用を含む） |
+
 ## 切戻し
 
 1. CMS の編集を止める。最後に動作確認した版の SHA と保存してある承認済み ZIP の SHA-256 を照合する。初回更新で旧 ZIP が手元にない場合は、更新直前に退避した版を使う。
