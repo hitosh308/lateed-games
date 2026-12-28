@@ -1,4 +1,45 @@
 {
   "schemaVersion": 1,
-  "items": []
+  "items": [
+    {
+      "id": "brand-logo-ivory",
+      "path": "/media/brand/brand-logo-ivory.png",
+      "kind": "logo",
+      "width": 1700,
+      "height": 1050,
+      "caption": {
+        "ja": "LATEED GAMES 公式ロゴ（アイボリー版）",
+        "en": "LATEED GAMES official logo (ivory)"
+      },
+      "alt": {
+        "ja": "",
+        "en": ""
+      },
+      "licenseRecordId": "WEB-014A-OWNER-20261227",
+      "githubApproved": true,
+      "webApproved": true,
+      "githubApprovalRef": "WEB-014A-OWNER-20261227",
+      "webApprovalRef": "WEB-014A-OWNER-20261227"
+    },
+    {
+      "id": "brand-logo-navy",
+      "path": "/media/brand/brand-logo-navy.png",
+      "kind": "logo",
+      "width": 1700,
+      "height": 1050,
+      "caption": {
+        "ja": "LATEED GAMES 公式ロゴ（濃紺版）",
+        "en": "LATEED GAMES official logo (navy)"
+      },
+      "alt": {
+        "ja": "",
+        "en": ""
+      },
+      "licenseRecordId": "WEB-014A-OWNER-20261227",
+      "githubApproved": true,
+      "webApproved": true,
+      "githubApprovalRef": "WEB-014A-OWNER-20261227",
+      "webApprovalRef": "WEB-014A-OWNER-20261227"
+    }
+  ]
 }
