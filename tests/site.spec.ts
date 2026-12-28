@@ -1,7 +1,8 @@
 import { access } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
+import { alternateLanguage, messages, type Language } from '../src/i18n/index.ts';
 
-const pages = [
+const pages: { path: string; file: string; lang: Language; heading: string; status?: number }[] = [
   { path: '/', file: 'index.html', lang: 'ja', heading: 'LATEED GAMES' },
   { path: '/ja/', file: 'ja/index.html', lang: 'ja', heading: 'LATEED GAMES' },
   { path: '/en/', file: 'en/index.html', lang: 'en', heading: 'LATEED GAMES' },
@@ -42,6 +43,23 @@ for (const { path, file, lang, heading, status = 200 } of pages) {
     expect(response?.status()).toBe(status);
     if (status === 200) expect(response?.headers()['x-robots-tag']).toBe('noindex');
     await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', 'noindex');
+    await expect(page.locator('head meta[property^="og:"]')).toHaveCount(0);
+    await expect(page.locator('head meta[name="description"]')).toHaveAttribute('content', /\S/);
+    const ui = messages[lang];
+    const section = path.split('/')[2];
+    const title = status === 404 ? ui.notFound
+      : path === '/' ? ui.languageSelectionTitle
+      : section === '' ? ui.home
+      : section === 'games' && path.endsWith('/the-last-world/') ? heading
+      : ui[section as 'games' | 'news' | 'support' | 'privacy'];
+    await expect(page).toHaveTitle(`${title} | LATEED GAMES`);
+    if (status === 200 && path !== '/') {
+      const other = alternateLanguage[lang];
+      const languageSwitch = page.locator('.language-switch');
+      await expect(languageSwitch).toHaveAttribute('href', path.replace(`/${lang}/`, `/${other}/`));
+      await expect(languageSwitch).toHaveAttribute('lang', other);
+      await expect(languageSwitch).toHaveAttribute('hreflang', other);
+    }
     await expect(page.locator('link[rel="canonical"], link[rel="alternate"]')).toHaveCount(0);
     await expect(page.locator('h1')).toHaveCount(1);
     await expect(page.locator('html')).toHaveAttribute('lang', lang);
@@ -87,4 +105,12 @@ test('visitors can choose Japanese and switch the game page to English on mobile
   await expect(page.getByText('In the seaside town of Astera, Kai now makes a living repairing roads. Mina still draws a fresh map for every newcomer.')).toBeVisible();
   await expect(page.getByRole('heading', { level: 1 })).toHaveCSS('font-size', '30px');
   expect(await page.locator('html').evaluate((element) => element.scrollWidth)).toBe(390);
+});
+
+test('preview robots blocks crawling and no sitemap is generated', async ({ request }) => {
+  const robots = await request.get('/robots.txt');
+  expect(robots.ok()).toBe(true);
+  expect(await robots.text()).toBe('User-agent: *\nDisallow: /\n');
+  await expect(access(new URL('../dist/sitemap.xml', import.meta.url))).rejects.toMatchObject({ code: 'ENOENT' });
+  expect((await request.get('/sitemap.xml')).status()).toBe(404);
 });

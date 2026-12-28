@@ -22,14 +22,14 @@ function hasPage(route: LocalPage, content: SiteContent) {
   }
 }
 
+const homeAlternates: PageMeta['alternates'] = [
+  ...languages.map((lang) => ({ lang, href: siteOrigin + routePath(lang, 'home') })),
+  { lang: 'x-default', href: siteOrigin + '/' },
+];
+
 export function getLocaleAlternates(route: Route, content: SiteContent): PageMeta['alternates'] {
   if (content.options.mode === 'preview') return [];
-  if (route.kind === 'root') {
-    return [
-      ...languages.map((lang) => ({ lang, href: siteOrigin + routePath(lang, 'home') })),
-      { lang: 'x-default', href: siteOrigin + '/' },
-    ];
-  }
+  if (route.kind === 'root' || route.kind === 'home') return homeAlternates;
   if (!('lang' in route) || !hasPage(route, content)) return [];
   if (!languages.every((lang) => hasPage({ ...route, lang }, content))) return [];
   return languages.map((lang) => ({ lang, href: siteOrigin + localPath({ ...route, lang }) }));
@@ -49,21 +49,26 @@ export function makePageMeta(route: Route, content: SiteContent, mode: BuildMode
   const hasCanonicalPage = route.kind === 'root' || ('lang' in route && hasPage(route, content));
   const noindex = mode === 'preview' || content.options.mode === 'preview' || !hasCanonicalPage;
   const titles = {
-    root: siteName, home: siteName, games: ui.games, news: ui.news, support: ui.support,
+    root: ui.languageSelectionTitle, home: ui.home, games: ui.games, news: ui.news, support: ui.support,
     privacy: ui.privacy, '404': ui.notFound, admin: ui.admin, game: ui.games, post: ui.untranslated,
   };
   const post = route.kind === 'post' ? getPost(lang, route.slug, content) : undefined;
-  const seo = route.kind === 'game' ? getGame(lang, route.slug, content)?.seo
+  const game = route.kind === 'game' ? getGame(lang, route.slug, content) : undefined;
+  const seo = route.kind === 'game' ? game?.seo
     : route.kind === 'privacy' ? getPrivacy(lang, content)?.seo
     : post?.kind === 'published' ? post.post.seo : undefined;
   const title = seo?.title ?? titles[route.kind];
-  const image = noindex ? undefined : getMedia(seo?.ogImage, lang, content);
+  const logo = getMedia('brand-logo-navy', lang, content);
+  const image = noindex ? undefined
+    : game?.hero ?? getMedia(seo?.ogImage, lang, content)
+      ?? (post?.kind === 'published' ? post.post.image : undefined)
+      ?? (logo?.kind === 'logo' ? logo : undefined);
   return {
     title: title === siteName ? title : `${title} | ${siteName}`,
     description: seo?.description ?? ui.descriptions[route.kind],
     noindex,
     canonical: noindex ? undefined : siteOrigin + ('lang' in route ? localPath(route) : '/'),
     alternates: noindex ? [] : getLocaleAlternates(route, content),
-    ogImage: image && { url: siteOrigin + image.path, alt: image.alt, width: image.width, height: image.height },
+    ogImage: image && { url: siteOrigin + image.path, alt: image.alt || image.caption || siteName, width: image.width, height: image.height },
   };
 }
