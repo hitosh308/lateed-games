@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { execFile } from 'node:child_process';
-import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
@@ -8,7 +8,7 @@ import sharp from 'sharp';
 import { brandLabels } from '../../src/components/brand/labels.ts';
 import { languages, messages, type Language } from '../../src/i18n/index.ts';
 import { fixtureInput, gamePair, postFile } from '../fixtures/foundation.ts';
-import { linkFixturePackages } from '../fixtures/isolated-modules.ts';
+import { copyMediaFixtureProject } from '../fixtures/isolated-media.ts';
 
 const exec = promisify(execFile);
 const root = process.cwd();
@@ -180,15 +180,7 @@ test('isolated builds render empty and populated brand pages in both languages',
   };
 
   try {
-    await Promise.all([
-      ...['src', 'public', 'package.json', 'astro.config.mjs', 'tsconfig.json'].map((path) =>
-        cp(join(root, path), join(project, path), { recursive: true })),
-      linkFixturePackages(root, project),
-    ]);
-    await Promise.all(['games', 'posts', 'media'].map((folder) =>
-      rm(join(project, folder === 'media' ? 'public' : 'src/content', folder), { recursive: true, force: true })
-    ));
-    await writeFile(join(project, 'src/content/media/registry.json'), JSON.stringify({ schemaVersion: 1, items: [] }));
+    await copyMediaFixtureProject(root, project);
     await writeFile(join(project, 'src/content/settings/site.json'), JSON.stringify(fixtureSettings));
     await page.route(`${fixtureOrigin}/**`, async (route) => {
       const { pathname } = new URL(route.request().url());

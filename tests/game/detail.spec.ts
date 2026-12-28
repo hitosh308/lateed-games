@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import sharp from 'sharp';
 import { languages, messages } from '../../src/i18n/index';
-import { copyGameFixture } from './build-fixture';
+import { copyMediaFixtureProject } from '../fixtures/isolated-media';
 
 const exec = promisify(execFile);
 const root = process.cwd();
@@ -15,7 +15,7 @@ const demoFixture = 'https://play.lateed-games.com/fixture-announced/';
 const fixtureOrigin = 'https://web-009b.test';
 
 for (const [lang, width] of [['ja', 320], ['en', 1440]] as const) {
-  test(`game preview uses localized placeholders and navigation (${lang}, ${width}px)`, async ({ page }) => {
+  test(`game preview uses approved concept media and localized navigation (${lang}, ${width}px)`, async ({ page }) => {
     const ui = messages[lang];
     await page.setViewportSize({ width, height: 900 });
     await page.goto(`/${lang}/games/the-last-world/`);
@@ -29,22 +29,19 @@ for (const [lang, width] of [['ja', 320], ['en', 1440]] as const) {
     for (const heading of [storyHeading, ui.features, ui.gallery, ui.platform.steam_planned, ui.relatedPosts, ui.support]) {
       await expect(detail.getByRole('heading', { level: 2, name: heading })).toBeVisible();
     }
-    await expect(detail.getByText(ui.imagePending, { exact: true })).toHaveCount(4);
-    await expect(detail.locator('img, dialog, time')).toHaveCount(0);
+    await expect(detail.getByText(ui.imagePending, { exact: true })).toHaveCount(1);
     await expect(detail.getByText(ui.status.development)).toBeVisible();
     const hero = detail.getByRole('region', { name: gameTitle });
-    const heroImage = await hero.getByText(ui.imagePending).boundingBox();
-    expect(heroImage).toMatchObject({ x: 0, width });
-    expect((await title.boundingBox())!.y).toBeGreaterThan(heroImage!.y + heroImage!.height);
-    const tiles = await detail.locator('.gallery-grid .media-placeholder').all();
-    const [first, second] = await Promise.all(tiles.map((tile) => tile.boundingBox()));
-    if (width < 768) {
-      expect(second!.x).toBe(first!.x);
-      expect(second!.y).toBeGreaterThan(first!.y);
-    } else {
-      expect(second!.y).toBe(first!.y);
-      expect(second!.x).toBeGreaterThan(first!.x);
-    }
+    const heroImage = hero.locator('.game-hero-media img');
+    await expect(heroImage).toHaveAttribute('src', '/media/the-last-world/black-ship.jpg');
+    await expect(heroImage).toHaveJSProperty('naturalWidth', 1672);
+    expect(await heroImage.boundingBox()).toMatchObject({ x: 0, width });
+    await expect(hero.locator('.game-hero-media figcaption').getByText(ui.conceptNote)).toBeVisible();
+    await expect(hero.locator('video')).toHaveAttribute('poster', '/media/the-last-world/siblings.jpg');
+    await expect(hero.locator('time')).toHaveAttribute('datetime', 'PT64S');
+    const gallery = detail.locator('[data-game-gallery]');
+    await expect(gallery.getByRole('link')).toHaveAttribute('href', '/media/the-last-world/astera.jpg');
+    await expect(gallery.getByText(ui.conceptNote)).toBeVisible();
 
     const release = detail.getByRole('region', { name: ui.releaseInfo });
     await expect(release.getByRole('link', { name: ui.cta.readDevelopment })).toHaveAttribute('href', `/${lang}/news/`);
@@ -93,6 +90,20 @@ test('static game pages render approved CTA states, media, release dates and loc
         await expect(page.locator('article time')).toHaveCount(0);
       }
 
+      const empty = page.getByRole('article');
+      await expect(empty.getByText(ui.imagePending, { exact: true })).toHaveCount(4);
+      await expect(empty.locator('img, dialog, time, [data-trailer-player], .game-hero-with-trailer')).toHaveCount(0);
+      const [firstTile, secondTile] = await Promise.all(
+        (await empty.locator('.gallery-grid .media-placeholder').all()).map((tile) => tile.boundingBox()),
+      );
+      if (lang === 'ja') {
+        expect(secondTile!.x).toBe(firstTile!.x);
+        expect(secondTile!.y).toBeGreaterThan(firstTile!.y);
+      } else {
+        expect(secondTile!.y).toBe(firstTile!.y);
+        expect(secondTile!.x).toBeGreaterThan(firstTile!.x);
+      }
+
       await page.goto(`${fixtureOrigin}/${lang}/games/fixture-announced/`);
       const localized = fixtureCopy[lang];
       const detail = page.getByRole('article');
@@ -107,7 +118,7 @@ test('static game pages render approved CTA states, media, release dates and loc
       const heroImage = hero.getByRole('img');
       await expect(heroImage).toHaveAttribute('fetchpriority', 'high');
       await expect.poll(() => heroImage.evaluate((image) => (image as HTMLImageElement).naturalWidth)).toBe(320);
-      await expect(hero.getByText(ui.conceptNote)).toBeVisible();
+      await expect(hero.locator('.game-hero-media figcaption').getByText(ui.conceptNote)).toBeVisible();
       await expect(detail.getByText(ui.imagePending)).toHaveCount(1);
       expect(await page.locator('html').evaluate((html) => html.scrollWidth)).toBe(lang === 'ja' ? 320 : 1440);
 
@@ -180,7 +191,7 @@ function markdown(data: Record<string, unknown>, body: string) {
 }
 
 async function buildFixture(temp: string) {
-  await copyGameFixture(root, temp);
+  await copyMediaFixtureProject(root, temp);
 
   const mediaDir = join(temp, 'public', 'media');
   await mkdir(mediaDir, { recursive: true });
@@ -209,7 +220,7 @@ async function buildFixture(temp: string) {
     },
     'fixture-released': { status: 'released', steamUrl: steamFixture, releaseDate: '2000-01-01' },
     'fixture-sale': { status: 'on_sale', steamUrl: steamFixture },
-    'fixture-no-link': { status: 'announced' },
+    'fixture-no-link': { status: 'announced', features: [] },
     'fixture-draft': {
       publication: 'draft', steamUrl: steamFixture, releaseDate: '2099-06-15',
       demoUrl: 'https://play.lateed-games.com/fixture-draft/', demoApproved: true,
@@ -226,7 +237,9 @@ async function buildFixture(temp: string) {
         features: [{ title: feature, description: story, assetId: 'fixture-illustration' }],
         ...scenario,
       }, `**${story}**`);
-      await writeFile(join(temp, 'src/content/games', lang, `${slug}.md`), game);
+      const games = join(temp, 'src/content/games', lang);
+      await mkdir(games, { recursive: true });
+      await writeFile(join(games, `${slug}.md`), game);
     }
 
     const posts = join(temp, 'src/content/posts', lang);

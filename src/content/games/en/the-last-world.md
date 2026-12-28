@@ -6,7 +6,9 @@ sortOrder: 10
 status: development
 platformLabelCode: steam_planned
 theme: the-last-world
-gallery: []
+heroAsset: tlw-black-ship
+gallery:
+- tlw-astera
 title: THE LAST WORLD
 genre: Near-future science fantasy RPG
 summary: Kai and his little sister Mina have spent eight years saving for two tickets to the Moon. Mina buys just one. That morning, a black ship takes her away. With a map drawn by his sister, Kai sets out across universes to find her.

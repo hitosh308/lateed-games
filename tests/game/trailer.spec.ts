@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import sharp from 'sharp';
 import { messages } from '../../src/i18n/index';
-import { copyGameFixture } from './build-fixture';
+import { gamePair } from '../fixtures/foundation';
+import { copyMediaFixtureProject } from '../fixtures/isolated-media';
 
 const exec = promisify(execFile);
 const root = process.cwd();
@@ -34,10 +35,6 @@ for (const lang of ['ja', 'en'] as const) {
     const url = `/${lang}/games/the-last-world/`;
     const playLabel = lang === 'ja' ? 'トレーラーを見る' : 'Watch trailer';
     const closeLabel = lang === 'ja' ? '閉じる' : 'Close';
-
-    await page.goto(url);
-    await expect(page.locator('[data-trailer-player]')).toHaveCount(0);
-    await expect(page.locator('.game-hero-with-trailer')).toHaveCount(0);
 
     await page.route(`${origin}/**`, serveFixture);
     const requests: string[] = [];
@@ -188,7 +185,11 @@ async function recordFixture(browser: Browser): Promise<Buffer> {
 }
 
 async function buildFixture(temp: string) {
-  await copyGameFixture(root, temp);
+  await copyMediaFixtureProject(root, temp);
+  for (const { lang, path, data, body } of gamePair('the-last-world')) {
+    await mkdir(join(temp, 'src/content/games', lang), { recursive: true });
+    await writeFile(join(temp, 'src/content', path), `---\n${JSON.stringify(data)}\n---\n\n${body}\n`);
+  }
 
   await mkdir(join(temp, 'public/media'), { recursive: true });
   await sharp({ create: { width: 320, height: 180, channels: 3, background: '#274a58' } })
