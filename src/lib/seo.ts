@@ -60,7 +60,7 @@ export function makePageMeta(route: Route, content: SiteContent, mode: BuildMode
   const title = seo?.title ?? titles[route.kind];
   const logo = getMedia('brand-logo-navy', lang, content);
   const image = noindex ? undefined
-    : game?.hero ?? getMedia(seo?.ogImage, lang, content)
+    : getMedia(seo?.ogImage, lang, content) ?? game?.hero
       ?? (post?.kind === 'published' ? post.post.image : undefined)
       ?? (logo?.kind === 'logo' ? logo : undefined);
   return {

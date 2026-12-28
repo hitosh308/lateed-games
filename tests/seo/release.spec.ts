@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { expect, test } from '@playwright/test';
 import { stringify } from 'yaml';
+import mediaRegistry from '../../src/content/media/registry.json' with { type: 'json' };
 import { languages } from '../../src/i18n/index.ts';
 import { fixtureInput, gamePair, postFile, releaseOptions } from '../fixtures/foundation.ts';
 import { linkFixturePackages } from '../fixtures/isolated-modules.ts';
@@ -15,7 +16,7 @@ const homeAlternates = [
   ['ja', origin + '/ja/'], ['en', origin + '/en/'], ['x-default', origin + '/'],
 ];
 
-test('WEB-011 release fixture generates only the public canonical URLs', async ({ page }) => {
+test('WEB-011 release fixture generates public canonical URLs with localized OGP images', async ({ page }) => {
   test.setTimeout(90_000);
   const root = process.cwd();
   const temp = await mkdtemp(join(tmpdir(), 'web011-seo-'));
@@ -41,8 +42,19 @@ test('WEB-011 release fixture generates only the public canonical URLs', async (
     const input = fixtureInput();
     const records = [
       ...input.legal,
-      ...input.posts,
-      postFile('ja', 'english-only', { localeReady: false }),
+      ...gamePair('localized-og', { heroAsset: 'tlw-black-ship' }).map((game) => ({
+        ...game,
+        data: { ...game.data, seo: { ...game.data.seo, ogImage: game.lang === 'ja' ? 'tlw-astera' : 'tlw-siblings' } },
+      })),
+      ...input.posts.map((post) => post.slug === 'paired' ? {
+        ...post,
+        data: {
+          ...post.data,
+          featuredImage: 'tlw-black-ship',
+          seo: { ...post.data.seo, ogImage: post.lang === 'ja' ? 'tlw-siblings' : 'tlw-astera' },
+        },
+      } : { ...post, data: { ...post.data, featuredImage: 'tlw-black-ship' } }),
+      postFile('ja', 'english-only', { localeReady: false, featuredImage: 'tlw-black-ship' }),
       postFile('ja', 'japanese-only'),
       postFile('en', 'draft-future', { publication: 'draft', publishDate: '2099-06-01' }),
       ...gamePair('draft-game', { publication: 'draft' }),
@@ -62,7 +74,18 @@ test('WEB-011 release fixture generates only the public canonical URLs', async (
     expect(await readFile(join(dist, 'robots.txt'), 'utf8')).toBe(
       `User-agent: *\nAllow: /\nSitemap: ${origin}/sitemap.xml\n`,
     );
-    const sharedPaths = ['', 'games/', 'news/', 'support/', 'privacy/', 'games/the-last-world/', 'news/paired/'];
+    const sharedPaths = [
+      '', 'games/', 'news/', 'support/', 'privacy/', 'games/the-last-world/', 'games/localized-og/', 'news/paired/',
+    ];
+    const expectedImages: Record<string, string> = {
+      '/ja/games/localized-og/': 'tlw-astera',
+      '/en/games/localized-og/': 'tlw-siblings',
+      '/ja/news/paired/': 'tlw-siblings',
+      '/en/news/paired/': 'tlw-astera',
+      '/ja/games/the-last-world/': 'tlw-black-ship',
+      '/en/games/the-last-world/': 'tlw-black-ship',
+      '/en/news/english-only/': 'tlw-black-ship',
+    };
     const publicPaths = [
       '/', ...languages.flatMap((lang) => sharedPaths.map((path) => `/${lang}/${path}`)),
       '/en/news/english-only/', '/ja/news/japanese-only/',
@@ -130,9 +153,10 @@ test('WEB-011 release fixture generates only the public canonical URLs', async (
         expect(info, path).toMatchObject({ robots: 'noindex', canonicals: [], alternates: [], og: {} });
         continue;
       }
-      const game = localPath === 'games/the-last-world/';
       const post = localPath.startsWith('news/') && localPath !== 'news/';
-      const image = game ? '/media/the-last-world/black-ship.jpg' : '/media/brand/brand-logo-navy.png';
+      const imageId = expectedImages[path] ?? 'brand-logo-navy';
+      const image = mediaRegistry.items.find(({ id }) => id === imageId);
+      if (!image) throw new Error(`Missing expected fixture image: ${imageId}`);
       const alternates = ['/', '/ja/', '/en/'].includes(path) ? homeAlternates
         : sharedPaths.includes(localPath) ? languages.map((code) => [code, `${origin}/${code}/${localPath}`]) : [];
       expect(info, path).toMatchObject({
@@ -145,13 +169,13 @@ test('WEB-011 release fixture generates only the public canonical URLs', async (
           'og:type': post ? 'article' : 'website',
           'og:site_name': 'LATEED GAMES',
           'og:url': origin + path,
-          'og:image': origin + image,
-          'og:image:alt': expect.stringMatching(/\S/),
-          'og:image:width': game ? '1672' : '1700',
-          'og:image:height': game ? '941' : '1050',
+          'og:image': origin + image.path,
+          'og:image:alt': image.alt[lang] || image.caption[lang],
+          'og:image:width': String(image.width),
+          'og:image:height': String(image.height),
         },
       });
-      await access(join(dist, image));
+      await access(join(dist, image.path));
     }
     for (const lang of languages) {
       expect(await readFile(join(dist, lang, 'news/index.html'), 'utf8'))
