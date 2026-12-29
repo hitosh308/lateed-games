@@ -130,12 +130,79 @@ for (const lang of ['ja', 'en'] as const) {
     await button.click();
     await expect.poll(() => video.evaluate((node) => (node as HTMLVideoElement).paused)).toBe(false);
     expect(await video.evaluate((node) => (node as HTMLVideoElement).currentTime)).toBeGreaterThanOrEqual(stopped);
+    await expect.poll(() => video.evaluate((node) =>
+      Array.from((node as HTMLVideoElement).textTracks).find((track) => track.mode === 'showing')?.language,
+    )).toBe(otherLang);
     await dialog.getByRole('button', { name: closeLabel }).click();
     await expect(dialog).toBeHidden();
     await expect(button).toBeFocused();
     await expect.poll(() => video.evaluate((node) => (node as HTMLVideoElement).paused)).toBe(true);
   });
 }
+
+test.describe('mobile trailer playback', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+  test('a blocked opening tap leaves a manual play button', async ({ page }) => {
+    await page.addInitScript(() => {
+      const play = HTMLMediaElement.prototype.play;
+      let blockOpeningPlay = true;
+      HTMLMediaElement.prototype.play = function () {
+        if (!navigator.userActivation.isActive || blockOpeningPlay) {
+          blockOpeningPlay = false;
+          return Promise.reject(new DOMException('Playback requires another tap', 'NotAllowedError'));
+        }
+        return play.call(this);
+      };
+    });
+    await page.route(`${origin}/**`, serveFixture);
+    await page.goto(origin + '/en/games/the-last-world/');
+    await page.getByRole('button', { name: 'Watch trailer · 0:03' }).tap();
+    const dialog = page.getByRole('dialog');
+    const manual = dialog.getByRole('button', { name: 'Play video' });
+    const video = dialog.locator('video');
+    await expect(manual).toBeVisible();
+    await expect(dialog.getByRole('status')).toBeHidden();
+    await expect(video).toHaveAttribute('controls');
+    await expect(video).toHaveAttribute('playsinline');
+    await manual.tap();
+    await expect.poll(() => video.evaluate((node) => (node as HTMLVideoElement).currentTime)).toBeGreaterThan(0.1);
+    await expect(manual).toBeHidden();
+  });
+});
+
+test('a caption load failure leaves the video playing', async ({ page }) => {
+  await page.route(`${origin}/**`, serveFixture);
+  await page.route(origin + directory + 'en.vtt', (route) => route.fulfill({ status: 404 }));
+  await page.goto(origin + '/en/games/the-last-world/');
+  await page.getByRole('button', { name: 'Watch trailer · 0:03' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect.poll(() => dialog.locator('track[srclang="en"]').evaluate((track) =>
+    (track as HTMLTrackElement).readyState,
+  )).toBe(3);
+  await expect.poll(() => dialog.locator('video').evaluate((video) => (video as HTMLVideoElement).currentTime)).toBeGreaterThan(0.1);
+  await expect(dialog.getByRole('status')).toBeHidden();
+});
+
+test('a failed video offers the direct link and retries on reopen', async ({ page }) => {
+  let failVideo = true;
+  await page.route(`${origin}/**`, serveFixture);
+  await page.route(origin + videoPath, (route) => failVideo ? route.fulfill({ status: 404 }) : route.fallback());
+  await page.goto(origin + '/en/games/the-last-world/');
+  const trigger = page.getByRole('button', { name: 'Watch trailer · 0:03' });
+  await trigger.click();
+  const dialog = page.getByRole('dialog');
+  const directLink = dialog.getByRole('link', { name: 'Open the video file' });
+  await expect(directLink).toBeVisible();
+  await expect(directLink).toHaveAttribute('href', videoPath);
+  await expect(dialog.getByRole('button', { name: 'Play video' })).toBeHidden();
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await expect(trigger).toBeFocused();
+  failVideo = false;
+  await trigger.click();
+  await expect.poll(() => dialog.locator('video').evaluate((video) => (video as HTMLVideoElement).currentTime)).toBeGreaterThan(0.1);
+  await expect(directLink).toBeHidden();
+});
 
 test('two shared trailer players can open independently in the brand overlay layout', async ({ page }) => {
   await page.route(`${origin}/**`, serveFixture);
