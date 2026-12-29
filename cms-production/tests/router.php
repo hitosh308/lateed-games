@@ -14,7 +14,7 @@ if (in_array($path, ['/cms-oauth/auth.php', '/cms-oauth/callback.php'], true)) {
 if (preg_match('~\A/admin/(?:[a-zA-Z0-9.-]+/)*[a-zA-Z0-9.-]*\z~D', $path) === 1) {
     $file = realpath($root . ($path === '/admin/' ? '/admin/index.html' : $path));
     if (is_string($file) && str_starts_with($file, $root . '/admin/') && is_file($file)) {
-        $types = ['html' => 'text/html', 'js' => 'text/javascript', 'yml' => 'text/yaml', 'wasm' => 'application/wasm'];
+        $types = ['html' => 'text/html', 'js' => 'text/javascript', 'css' => 'text/css', 'yml' => 'text/yaml', 'wasm' => 'application/wasm'];
         $extension = pathinfo($file, PATHINFO_EXTENSION);
         if (isset($types[$extension])) {
             foreach (file($root . '/admin/.htaccess') as $line) {

@@ -1,22 +1,53 @@
-import { cp, mkdir, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { cp, mkdir, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import sharp from 'sharp';
+import type { MediaItem } from '../../src/lib/content/schema.ts';
+import { fixtureInput } from './foundation.ts';
 import { linkFixturePackages } from './isolated-modules.ts';
+
+export async function writeFixtureFiles(target: string, files: Record<string, string | Buffer>) {
+  await Promise.all(Object.entries(files).map(async ([path, contents]) => {
+    const file = join(target, path);
+    await mkdir(dirname(file), { recursive: true });
+    await writeFile(file, contents);
+  }));
+}
+
+export function fixtureMarkdown({ data, body }: { data: object; body: string }) {
+  return `---\n${JSON.stringify(data)}\n---\n\n${body}\n`;
+}
+
+export function fixtureImage(id: string, kind: MediaItem['kind'], decorative = false): MediaItem {
+  return {
+    id, kind, path: `/media/${id}.png`, width: kind === 'logo' ? 1700 : 320, height: kind === 'logo' ? 1050 : 180,
+    alt: decorative ? { ja: '', en: '' } : { ja: `${id} の代替テキスト`, en: `${id} alternative text` },
+    caption: { ja: `${id} のキャプション`, en: `${id} caption` },
+    githubApproved: true, webApproved: true,
+    licenseRecordId: 'fixture', githubApprovalRef: 'fixture', webApprovalRef: 'fixture',
+  };
+}
+
+export function fixtureImageBytes({ width, height }: MediaItem) {
+  return sharp({ create: { width, height, channels: 3, background: '#274a58' } }).png().toBuffer();
+}
 
 export async function copyMediaFixtureProject(root: string, target: string) {
   await Promise.all([
     ...['src', 'package.json', 'astro.config.mjs', 'tsconfig.json'].map((path) =>
-      cp(join(root, path), join(target, path), { recursive: true })),
+      cp(join(root, path), join(target, path), {
+        recursive: true,
+        filter: (source) => source !== join(root, 'src/content')
+          && source !== join(root, 'src/components/game/trailer-registrations.ts'),
+      })),
     linkFixturePackages(root, target),
     mkdir(join(target, 'public')),
   ]);
 
-  await Promise.all([
-    rm(join(target, 'src/content/games'), { recursive: true, force: true }),
-    rm(join(target, 'src/content/posts'), { recursive: true, force: true }),
-    // This fixture uses a fixed historical date and only its own content.
-    rm(join(target, 'src/content/legal'), { recursive: true, force: true }),
-    writeFile(join(target, 'src/content/media/registry.json'), '{"schemaVersion":1,"items":[]}'),
-    writeFile(join(target, 'src/content/media/web-009a-imp02-approval.json'), '{"files":[]}'),
-    writeFile(join(target, 'src/components/game/trailer-registrations.ts'), 'export const trailerRegistrations = {};\n'),
-  ]);
+  await writeFixtureFiles(target, {
+    'src/content/settings/site.json': JSON.stringify(fixtureInput().settings),
+    'src/content/support/faq.json': '{"schemaVersion":1,"items":[]}',
+    'src/content/media/registry.json': '{"schemaVersion":1,"items":[]}',
+    'src/content/media/web-009a-imp02-approval.json': '{"files":[]}',
+    'src/components/game/trailer-registrations.ts': 'export const trailerRegistrations = {};\n',
+  });
 }

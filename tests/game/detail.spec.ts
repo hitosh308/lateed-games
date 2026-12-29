@@ -8,6 +8,10 @@ import sharp from 'sharp';
 import { languages, messages } from '../../src/i18n/index';
 import { copyMediaFixtureProject } from '../fixtures/isolated-media';
 
+import { sourceGames, sourceMedia } from '../fixtures/site-source.ts';
+import { trailerRegistrations } from '../../src/components/game/trailer-registrations.ts';
+import { getGameCTA } from '../../src/lib/content/cta.ts';
+
 const exec = promisify(execFile);
 const root = process.cwd();
 const steamFixture = 'https://store.steampowered.com/app/9999999999/';
@@ -15,45 +19,69 @@ const demoFixture = 'https://play.lateed-games.com/fixture-announced/';
 const fixtureOrigin = 'https://web-009b.test';
 
 for (const [lang, width] of [['ja', 320], ['en', 1440]] as const) {
-  test(`game preview uses approved concept media and localized navigation (${lang}, ${width}px)`, async ({ page }) => {
-    const ui = messages[lang];
-    await page.setViewportSize({ width, height: 900 });
-    await page.goto(`/${lang}/games/the-last-world/`);
-    const main = page.getByRole('main');
-    const detail = main.getByRole('article');
-    await expect(main).toHaveAttribute('data-theme', 'the-last-world');
-    const title = detail.getByRole('heading', { level: 1 });
-    const gameTitle = lang === 'ja' ? 'THE LAST WORLD ― 終焉の彼方 ―' : 'THE LAST WORLD';
-    const storyHeading = lang === 'ja' ? 'パン屋から先が、いちばん長い' : 'The longest stretch starts at the bakery';
-    await expect(title).toHaveText(gameTitle);
-    for (const heading of [storyHeading, ui.features, ui.gallery, ui.platform.steam_planned, ui.relatedPosts, ui.support]) {
-      await expect(detail.getByRole('heading', { level: 2, name: heading })).toBeVisible();
-    }
-    await expect(detail.getByText(ui.imagePending, { exact: true })).toHaveCount(1);
-    await expect(detail.getByText(ui.status.development)).toBeVisible();
-    const hero = detail.getByRole('region', { name: gameTitle });
-    const heroImage = hero.locator('.game-hero-media img');
-    await expect(heroImage).toHaveAttribute('src', '/media/the-last-world/black-ship.jpg');
-    await expect(heroImage).toHaveJSProperty('naturalWidth', 1672);
-    expect(await heroImage.boundingBox()).toMatchObject({ x: 0, width });
-    await expect(hero.locator('.game-hero-media figcaption').getByText(ui.conceptNote)).toBeVisible();
-    await expect(hero.locator('video')).toHaveAttribute('poster', '/media/the-last-world/siblings.jpg');
-    await expect(hero.locator('time')).toHaveAttribute('datetime', 'PT64S');
-    const gallery = detail.locator('[data-game-gallery]');
-    await expect(gallery.getByRole('link')).toHaveAttribute('href', '/media/the-last-world/astera.jpg');
-    await expect(gallery.getByText(ui.conceptNote)).toBeVisible();
+  for (const { slug, game } of sourceGames(lang)) {
+    test(`game preview reflects ${lang}/${slug} at ${width}px`, async ({ page }) => {
+      const ui = messages[lang];
+      const image = sourceMedia(game.heroAsset);
+      const trailer = Object.entries(trailerRegistrations).find(([key]) => key === slug)?.[1];
+      const poster = sourceMedia(trailer?.posterAsset);
+      const gallery = game.gallery.map((id) => sourceMedia(id)!);
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`/${lang}/games/${slug}/`);
+      const main = page.getByRole('main');
+      const detail = main.getByRole('article');
+      await expect(main).toHaveAttribute('data-theme', game.theme);
+      await expect(detail.getByRole('heading', { level: 1 })).toHaveText(game.title);
+      for (const heading of [game.storyHeading ?? ui.story, ui.features, ui.gallery,
+        ui.platform[game.platformLabelCode], ui.relatedPosts, ui.support]) {
+        await expect(detail.getByRole('heading', { level: 2, name: heading, exact: true })).toBeVisible();
+      }
+      await expect(detail.locator('.game-hero .intro-copy')).toHaveText(game.summary);
+      await expect(detail.locator('.game-hero .record-meta')).toContainText(ui.status[game.status]);
+      const hero = detail.locator('.game-hero');
+      const heroImage = hero.locator('.game-hero-media img');
+      if (image) {
+        await expect(heroImage).toHaveAttribute('src', image.path);
+        await expect(heroImage).toHaveJSProperty('naturalWidth', image.width);
+        if (game.theme === 'the-last-world') expect(await heroImage.boundingBox()).toMatchObject({ x: 0, width });
+        await expect(hero.locator('.game-hero-media figcaption').getByText(ui.conceptNote))
+          .toHaveCount(image.kind === 'concept' ? 1 : 0);
+      } else {
+        await expect(hero.locator('.game-hero-media').getByText(ui.imagePending)).toBeVisible();
+      }
+      if (trailer && poster) {
+        await expect(hero.locator('video')).toHaveAttribute('poster', poster.path);
+        await expect(hero.locator('time')).toHaveAttribute('datetime', `PT${trailer.durationSeconds}S`);
+      } else {
+        await expect(hero.locator('video')).toHaveCount(0);
+      }
+      const tiles = detail.locator('[data-gallery-image]');
+      await expect(tiles).toHaveCount(gallery.length);
+      for (const [index, asset] of gallery.entries()) {
+        await expect(tiles.nth(index)).toHaveAttribute('href', asset.path);
+        await expect(tiles.nth(index).locator('img')).toHaveAttribute('alt', asset.alt[lang]);
+      }
+      await expect(detail.locator('.gallery-grid').getByText(ui.conceptNote))
+        .toHaveCount(gallery.filter(({ kind }) => kind === 'concept').length);
+      if (!gallery.length) await expect(detail.locator('.gallery-grid .media-placeholder')).toHaveCount(2);
 
-    const release = detail.getByRole('region', { name: ui.releaseInfo });
-    await expect(release.getByRole('link', { name: ui.cta.readDevelopment })).toHaveAttribute('href', `/${lang}/news/`);
-    await expect(detail.locator('a[href*="steampowered.com"]')).toHaveCount(0);
-    expect(await page.locator('html').evaluate((html) => html.scrollWidth)).toBe(width);
+      const release = detail.getByRole('region', { name: ui.releaseInfo });
+      const { primary } = getGameCTA({ ...game, slug }, lang);
+      if (primary.available) {
+        await expect(release.getByRole('link', { name: ui.cta[primary.labelKey] })).toHaveAttribute('href', primary.href);
+      } else {
+        await expect(release.getByText(ui.ctaUnavailable)).toBeVisible();
+      }
+      if (!game.steamUrl) await expect(detail.locator('a[href*="steampowered.com"]')).toHaveCount(0);
+      expect(await page.locator('html').evaluate((html) => html.scrollWidth)).toBe(width);
 
-    await detail.getByRole('link', { name: ui.faq }).click();
-    await expect(page).toHaveURL(new RegExp(`/${lang}/support/$`));
-    await page.goBack();
-    await release.getByRole('link', { name: ui.cta.readDevelopment }).click();
-    await expect(page).toHaveURL(new RegExp(`/${lang}/news/$`));
-  });
+      await detail.getByRole('link', { name: ui.faq }).click();
+      await expect(page).toHaveURL(new RegExp(`/${lang}/support/$`));
+      await page.goBack();
+      await detail.getByRole('link', { name: ui.backToNews, exact: true }).click();
+      await expect(page).toHaveURL(new RegExp(`/${lang}/news/$`));
+    });
+  }
 }
 
 test('static game pages render approved CTA states, media, release dates and localized related news', async ({ page, browser }) => {
@@ -81,6 +109,10 @@ test('static game pages render approved CTA states, media, release dates and loc
           await expect(link).toHaveAttribute('rel', 'external');
         }
       }
+
+      await page.goto(`${fixtureOrigin}/${lang}/games/fixture-released/`);
+      await expect(page.locator('[data-gallery-image]')).toHaveCount(1);
+      await expect(page.locator('[data-gallery-image]')).toHaveAttribute('href', '/media/fixture-illustration.png');
 
       for (const slug of ['fixture-draft', 'fixture-no-link']) {
         await page.goto(`${fixtureOrigin}/${lang}/games/${slug}/`);
@@ -125,19 +157,19 @@ test('static game pages render approved CTA states, media, release dates and loc
       const gallery = detail.locator('[data-game-gallery]');
       const [first, second] = [gallery.getByRole('link').nth(0), gallery.getByRole('link').nth(1)];
       const dialog = gallery.getByRole('dialog', { name: ui.gallery });
-      await expect(first).toHaveAttribute('href', '/media/fixture-concept.png');
-      await expect(second).toHaveAttribute('href', '/media/fixture-illustration.png');
+      await expect(first).toHaveAttribute('href', '/media/fixture-illustration.png');
+      await expect(second).toHaveAttribute('href', '/media/fixture-concept.png');
       await first.focus();
       await first.press('Enter');
       await expect(dialog).toBeVisible();
       await expect(dialog.getByRole('button', { name: localized.close })).toBeFocused();
       await expect(dialog.getByRole('status')).toHaveText('1 / 2');
-      await expect(dialog.getByText(ui.conceptNote)).toBeVisible();
-      await page.keyboard.press('ArrowLeft');
-      await expect(dialog.getByRole('status')).toHaveText('2 / 2');
       await expect(dialog.getByText(localized.illustration)).toBeVisible();
       await expect(dialog.getByText(ui.conceptNote)).toHaveCount(0);
       await expect.poll(() => dialog.locator('img').evaluate((image) => (image as HTMLImageElement).naturalWidth)).toBe(240);
+      await page.keyboard.press('ArrowLeft');
+      await expect(dialog.getByRole('status')).toHaveText('2 / 2');
+      await expect(dialog.getByText(ui.conceptNote)).toBeVisible();
       await dialog.getByRole('button', { name: localized.next }).click();
       await expect(dialog.getByRole('status')).toHaveText('1 / 2');
       await page.keyboard.press('Escape');
@@ -161,7 +193,7 @@ test('static game pages render approved CTA states, media, release dates and loc
       });
       await fallback.goto(`${fixtureOrigin}/en/games/fixture-announced/`);
       await fallback.locator('[data-game-gallery] a').first().click();
-      await expect(fallback).toHaveURL(`${fixtureOrigin}/media/fixture-concept.png`);
+      await expect(fallback).toHaveURL(`${fixtureOrigin}/media/fixture-illustration.png`);
     } finally {
       await noScript.close();
     }
@@ -216,9 +248,9 @@ async function buildFixture(temp: string) {
   const scenarios = {
     'fixture-announced': {
       status: 'announced', steamUrl: steamFixture, releaseDate: '2099-06-15',
-      demoUrl: demoFixture, demoApproved: true, heroAsset: 'fixture-concept', gallery: items.map(({ id }) => id),
+      demoUrl: demoFixture, demoApproved: true, heroAsset: 'fixture-concept', gallery: ['fixture-illustration', 'fixture-concept'],
     },
-    'fixture-released': { status: 'released', steamUrl: steamFixture, releaseDate: '2000-01-01' },
+    'fixture-released': { status: 'released', steamUrl: steamFixture, releaseDate: '2000-01-01', gallery: ['fixture-illustration'] },
     'fixture-sale': { status: 'on_sale', steamUrl: steamFixture },
     'fixture-no-link': { status: 'announced', features: [] },
     'fixture-draft': {

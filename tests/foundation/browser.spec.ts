@@ -1,3 +1,4 @@
+import { sourceGames } from '../fixtures/site-source.ts';
 import { expect, test } from '@playwright/test';
 
 test('W7-U02 prioritizes an explicit language and tolerates denied storage', async ({ page }) => {
@@ -40,7 +41,8 @@ test('W7-U02/U03 menu navigation works on a phone without JavaScript', async ({ 
 
 test('W7-U03 mobile menu opens by keyboard and restores focus on Escape and outside click', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/en/games/the-last-world/');
+  const { slug, game } = sourceGames('en')[0]!;
+  await page.goto(`/en/games/${slug}/`);
   const menu = page.getByRole('button', { name: 'Menu' });
   const nav = page.locator('#main-navigation');
   await expect(menu).toHaveAttribute('aria-controls', 'main-navigation');
@@ -59,7 +61,7 @@ test('W7-U03 mobile menu opens by keyboard and restores focus on Escape and outs
   await expect(menu).toHaveAttribute('aria-expanded', 'false');
   await expect(menu).toBeFocused();
   await expect(page.getByRole('navigation', { name: 'Footer navigation' })).toBeVisible();
-  await expect(page.getByRole('navigation', { name: 'Breadcrumbs' }).locator('[aria-current="page"]')).toHaveText('THE LAST WORLD');
+  await expect(page.getByRole('navigation', { name: 'Breadcrumbs' }).locator('[aria-current="page"]')).toHaveText(game.title);
   const skip = page.getByRole('link', { name: 'Skip to content' });
   await skip.focus();
   await skip.press('Enter');
@@ -69,8 +71,8 @@ test('W7-U03 mobile menu opens by keyboard and restores focus on Escape and outs
 for (const width of [320, 390, 768, 1024, 1280, 1440]) {
   test(`W7-U04 Japanese and English layout at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
-    for (const lang of ['ja', 'en']) {
-      await page.goto(`/${lang}/games/the-last-world/`);
+    for (const lang of ['ja', 'en'] as const) {
+      await page.goto(`/${lang}/games/${sourceGames(lang)[0]!.slug}/`);
       const toggle = page.locator('[data-menu-toggle]');
       if (width < 768) await toggle.click();
       const header = page.locator('header');
