@@ -36,10 +36,14 @@ export async function mockGitHub() {
   }
   const main: File[] = [];
   for (const path of paths) {
-    main.push({
-      path, type: 'blob',
-      sha: blob((await readFile(new URL('../../' + path, import.meta.url))).toString('base64')),
-    });
+    let content = await readFile(new URL('../../' + path, import.meta.url));
+    if (path === 'src/content/settings/site.json') {
+      // Keep the invalid contact/initial registration test independent of production.
+      const settings = JSON.parse(content.toString('utf8'));
+      settings.contact = { state: 'preparing' };
+      content = Buffer.from(JSON.stringify(settings));
+    }
+    main.push({ path, type: 'blob', sha: blob(content.toString('base64')) });
   }
 
   const branches = new Map<string, string>([['main', base]]);
