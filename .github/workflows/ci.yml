@@ -45,7 +45,7 @@ jobs:
           PR_BRANCH: ${{ github.head_ref }}
         run: node .github/verify-cms-media.mjs "$PR_BASE" "$PR_BRANCH"
       - run: npm run build
-      - run: node --test .github/tests/publish-static.test.mjs
+      - run: node --test .github/tests/{publish-static,verify-cms-media}.test.mjs
       - name: Enable PHP ZIP support when missing
         run: |
           if ! php --ri zip > /dev/null; then
@@ -89,11 +89,18 @@ jobs:
       - run: npm ci
       - run: npm ci --prefix cms-prototype
       - run: npx playwright install --with-deps webkit
-      - name: Install ffmpeg for isolated MP4 fixtures
+      - name: Install isolated media and release test tools
         run: |
-          if ! command -v ffmpeg > /dev/null; then
+          packages=()
+          for tool in ffmpeg zip rsync; do
+            if ! command -v "$tool" > /dev/null; then packages+=("$tool"); fi
+          done
+          if ! php --ri zip > /dev/null; then
+            packages+=("php$(php -r 'echo PHP_MAJOR_VERSION . "." . PHP_MINOR_VERSION;')-zip")
+          fi
+          if (( ${#packages[@]} )); then
             sudo apt-get update
-            sudo apt-get install -y --no-install-recommends ffmpeg
+            sudo apt-get install -y --no-install-recommends "${packages[@]}"
           fi
       - name: Verify packaged CMS in WebKit
         run: npx playwright test -c cms-production/playwright.config.ts --reporter=dot,github

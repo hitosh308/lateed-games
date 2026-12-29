@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { stageCms } from '../package.mjs';
 import { mockGitHub, rawPrefix, repository } from './github-api.ts';
 import { isolatedPreview } from './preview.ts';
+import { isolatedRelease, serveRelease } from './release-browser.ts';
 import { parseFrontmatter } from 'astro/markdown';
 import { faqSchema, gameSchema, gameShared, legalSchema, mediaSchema, postSchema, postShared, settingsSchema, trailerCatalogSchema } from '../../src/lib/content/schema.ts';
 
@@ -48,6 +49,7 @@ function forward(port: number, path: string, headers: Record<string, string>, me
 type MockBrowser = {
   page: Page;
   github: Awaited<ReturnType<typeof mockGitHub>>;
+  serveFrom: (directory: string) => void;
 };
 
 const test = base.extend<{
@@ -69,11 +71,16 @@ const test = base.extend<{
     execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
       '-subj', '/CN=localhost', '-keyout', key, '-out', cert], { stdio: 'ignore' });
     const github = await mockGitHub();
+    let deployed: string | undefined;
     const server = createServer({ key: await readFile(key), cert: await readFile(cert) }, async (request, response) => {
       const host = request.headers.host;
       const url = new URL(request.url ?? '/', 'https://' + host);
       try {
         if (host === 'lateed-games.com') {
+          if (deployed && !url.pathname.startsWith('/admin/') && !url.pathname.startsWith('/cms-oauth/')) {
+            await serveRelease(deployed, url.pathname, request, response);
+            return;
+          }
           const headers = Object.fromEntries(Object.entries(request.headers).filter(
             (entry): entry is [string, string] => typeof entry[1] === 'string'
           ));
@@ -177,7 +184,7 @@ const test = base.extend<{
       });
       try {
         const context = await browser.newContext({ ignoreHTTPSErrors: true });
-        await use({ page: await context.newPage(), github });
+        await use({ page: await context.newPage(), github, serveFrom: directory => { deployed = directory; } });
       } finally {
         await browser.close();
       }
@@ -1228,6 +1235,33 @@ test('WEB-017 validates images before sending and creates one approved image PR'
   await preview.apply(github, pull.head.sha);
   github.mergeFixturePull(pull);
   await signIn(page);
+  await page.getByTestId('media').click();
+  await page.getByRole('link', { name: '素材レジストリ' }).click();
+  await expect(page.getByText(/^approved-fixture · /)).toBeVisible();
+  const row = page.locator('[id^="items-field-"]');
+  const selected = row.getByLabel('素材 ID (必須)', { exact: true }).last();
+  await row.getByRole('button').last().click();
+  await expect(selected).toBeVisible();
+  await expect(selected).toHaveValue('approved-fixture');
+  const edited = {
+    caption: { ja: '更新したキャプション', en: 'Updated fixture caption' },
+    alt: { ja: '更新した代替テキスト', en: 'Updated fixture alt' },
+  };
+  await row.getByLabel('日本語 (必須)', { exact: true }).last().fill(edited.caption.ja);
+  await row.getByLabel('English (必須)', { exact: true }).last().fill(edited.caption.en);
+  await row.getByLabel(/^日本語の代替テキスト/).last().fill(edited.alt.ja);
+  await row.getByLabel(/^英語の代替テキスト/).last().fill(edited.alt.en);
+  const editPull = await save(page, github, 'media', 'registry');
+  const registry = 'src/content/media/registry.json';
+  expect(github.files(editPull.head.sha)).toEqual([registry]);
+  expect(JSON.parse(github.raw(registry, editPull.head.sha)!)).toEqual({
+    schemaVersion: 1, items: [...items.slice(0, -1), { ...items.at(-1), ...edited }],
+  });
+  expect(github.rawBytes(path, editPull.head.sha)).toEqual(bytes);
+  expect(items.at(-1)?.inspection?.sha256).toBe(createHash('sha256').update(bytes).digest('hex'));
+  await preview.apply(github, editPull.head.sha);
+  github.mergeFixturePull(editPull);
+  await signIn(page);
   await page.getByRole('link', { name: /テスト作品/ }).click();
   for (const field of ['メイン画像', 'ギャラリー', 'OGP 画像']) {
     await page.getByRole('combobox', { name: new RegExp(field) }).first().fill('approved-fixture');
@@ -1274,9 +1308,10 @@ test('WEB-017 rejects a concurrent main update and aborts before creating a ref'
   expect(github.writes).toEqual([]);
 });
 
-test('WEB-017 registers a current-size trailer and both subtitles in a single mobile PR', async ({
-  cms: { page, github }, preview,
+test('WEB-017 registers media and plays the signed isolated release before rollback', async ({
+  cms: { page, github, serveFrom }, preview,
 }, testInfo) => {
+  testInfo.setTimeout(150_000);
   // Generate original silent fixture footage. Padding exercises the real JSON request size.
   const samplePath = testInfo.outputPath('fixture.mp4');
   execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=navy:s=320x180:r=24',
@@ -1319,10 +1354,35 @@ test('WEB-017 registers a current-size trailer and both subtitles in a single mo
     }),
   });
 
-  const dialog = await mediaDialog(page, true);
+  const release = await isolatedRelease(testInfo.outputPath('release'));
+  const oldSha = 'a'.repeat(40);
+  const newSha = 'b'.repeat(40);
+  await release.publish(preview.directory, oldSha, 1);
+  expect((await release.metadata()).sha).toBe(oldSha);
+  serveFrom(release.web);
+
+  let dialog = await mediaDialog(page, true);
+  const posterId = 'fixture-new-poster';
+  const poster = await fixtureImageBytes({ ...fixtureImage(posterId, 'videoPoster'), width: 301 });
+  const posterPath = `/media/cms/${posterId}.png`;
+  await dialog.getByLabel('画像ファイル').setInputFiles({ name: 'new-poster.png', mimeType: 'image/png', buffer: poster });
+  await dialog.getByLabel('素材 ID', { exact: true }).fill(posterId);
+  await dialog.getByLabel('種別').selectOption('videoPoster');
+  await dialog.getByLabel('日本語キャプション').fill('新しいサムネイル');
+  await dialog.getByLabel('英語キャプション').fill('New poster');
+  await dialog.getByRole('button', { name: 'ファイルを確認' }).click();
+  await expect(dialog.getByRole('status')).toContainText('検査が完了');
+  await mediaApproval(dialog);
+  await dialog.getByRole('button', { name: '登録 PR を作成' }).click();
+  await expect(dialog.getByRole('link', { name: '登録 PR を開く' })).toBeVisible();
+  const imagePull = github.pulls[0]!;
+  await preview.apply(github, imagePull.head.sha);
+  github.mergeFixturePull(imagePull);
+
+  dialog = await mediaDialog(page, true);
   await dialog.getByLabel('登録内容').selectOption('trailer');
   await dialog.getByLabel('対象作品').selectOption('fixture-existing-game');
-  await dialog.getByLabel('サムネイル素材').selectOption('fixture-concept');
+  await dialog.getByLabel('サムネイル素材').selectOption(posterId);
   await dialog.getByLabel('日本語の説明').fill('確認用の動画');
   await dialog.getByLabel('英語の説明').fill('Silent fixture footage');
   await dialog.getByLabel('焼き込み字幕言語').selectOption('ja');
@@ -1330,12 +1390,13 @@ test('WEB-017 registers a current-size trailer and both subtitles in a single mo
   const track = (body: string, end = '00:00:02.000') => Buffer.from(`WEBVTT\n\n00:00:00.000 --> ${end}\n${body}\n`);
   const upload = (name: string, buffer: Buffer) =>
     dialog.getByLabel(name).setInputFiles({ name: 'track.vtt', mimeType: 'text/vtt', buffer });
+  const writesBeforeTrailer = github.writes.length;
   await upload('日本語 VTT', track('動作確認'));
   await upload('英語 VTT', track('Fixture caption', '00:00:08.000'));
   const check = dialog.getByRole('button', { name: 'ファイルを確認' });
   await check.click();
   await expect(dialog.getByRole('status')).toContainText('動画の範囲内');
-  expect(github.writes).toEqual([]);
+  expect(github.writes).toHaveLength(writesBeforeTrailer);
   await upload('英語 VTT', track('Fixture caption'));
   await check.click();
   await expect(dialog.getByRole('status')).toContainText('検査が完了', { timeout: 15_000 });
@@ -1354,16 +1415,68 @@ test('WEB-017 registers a current-size trailer and both subtitles in a single mo
     ...[...Object.keys(oldFiles), ...[trailer.captions.en, trailer.captions.ja, trailer.src].map(path => 'public' + path)].sort(), path,
   ]);
   expect(github.rawBytes('public' + trailer.src, revision)).toEqual(bytes);
-  expect(trailer).toMatchObject({ durationSeconds: 3, posterAsset: 'fixture-concept', burnedInCaptionLanguage: 'ja' });
+  expect(trailer).toMatchObject({ durationSeconds: 3, posterAsset: posterId, burnedInCaptionLanguage: 'ja' });
   console.log(`WEB-017 mock PR: ${bytes.length} byte video, ${Math.ceil(bytes.length / 3) * 4} base64 bytes, ${Date.now() - start} ms`);
   await preview.apply(github, revision);
-  await preview.build();
-  const ja = await preview.page('ja/games/fixture-existing-game');
-  const en = await preview.page('en/games/fixture-existing-game');
-  expect(ja).toContain(trailer.captions.ja);
-  expect(en).toContain(trailer.captions.en);
-  expect(ja).not.toContain(old.src);
-  await preview.restore(github, revision);
-  await preview.build();
-  expect(await preview.page('ja/games/fixture-existing-game')).toContain(old.src);
+  await release.publish(preview.directory, newSha, 2);
+  expect((await release.metadata()).sha).toBe(newSha);
+  expect(await readFile(join(release.web, posterPath))).toEqual(poster);
+  expect(createHash('sha256').update(await readFile(join(release.web, trailer.src))).digest('hex'))
+    .toBe(trailer.submission?.files.video.sha256);
+  await expect(readFile(join(release.web, old.src))).rejects.toMatchObject({ code: 'ENOENT' });
+  for (const lang of ['ja', 'en'] as const) {
+    await page.goto(origin + `/${lang}/games/${slug}/`);
+    const trigger = page.locator('.game-hero [data-trailer-open]');
+    const player = page.getByRole('dialog');
+    const video = page.locator('.game-hero video');
+    await expect(trigger.locator('img')).toHaveAttribute('src', posterPath);
+    await trigger.click();
+    await expect(player).toBeVisible();
+    const playback = () => video.evaluate((node: HTMLVideoElement) => node.currentTime);
+    await expect.poll(playback).toBeGreaterThan(0.1);
+    await expect(video).toHaveAttribute('src', trailer.src);
+    await video.evaluate((node: HTMLVideoElement) => {
+      node.pause();
+      node.currentTime = 0.8;
+    });
+    await expect.poll(() => video.evaluate((node: HTMLVideoElement) => node.seeking)).toBe(false);
+    for (const subtitle of ['ja', 'en'] as const) {
+      const track = video.locator(`track[srclang=${subtitle}]`);
+      await expect(track).toHaveAttribute('src', trailer.captions[subtitle]);
+      await track.evaluate((node: HTMLTrackElement) => { node.track.mode = 'showing'; });
+      await expect.poll(() => track.evaluate((node: HTMLTrackElement) => (node.track.activeCues?.[0] as VTTCue)?.text))
+        .toBe(subtitle === 'ja' ? '動作確認' : 'Fixture caption');
+      await track.evaluate((node: HTMLTrackElement) => { node.track.mode = 'disabled'; });
+    }
+    await video.evaluate((node: HTMLVideoElement) => {
+      node.pause();
+      node.currentTime = 2.25;
+    });
+    await expect.poll(() => video.evaluate((node: HTMLVideoElement) => !node.seeking && node.currentTime)).toBeCloseTo(2.25, 1);
+    await player.getByRole('button', { name: lang === 'ja' ? '閉じる' : 'Close' }).click();
+    await expect(player).toBeHidden();
+    await expect(trigger).toBeFocused();
+    expect(await video.evaluate((node: HTMLVideoElement) => node.paused)).toBe(true);
+    await trigger.click();
+    await expect(player).toBeVisible();
+    await expect.poll(playback).toBeGreaterThan(2.25);
+    await player.getByRole('button', { name: lang === 'ja' ? '閉じる' : 'Close' }).click();
+  }
+
+  await release.control('--rollback-dry-run');
+  expect((await release.metadata()).sha).toBe(newSha);
+  await release.control('--rollback');
+  expect((await release.metadata()).sha).toBe(oldSha);
+  expect(await readFile(join(release.web, old.src))).toEqual(sample);
+  await expect(readFile(join(release.web, trailer.src))).rejects.toMatchObject({ code: 'ENOENT' });
+  await expect(readFile(join(release.web, posterPath))).rejects.toMatchObject({ code: 'ENOENT' });
+  expect(await release.admin()).toBe('CMS outside the deployment scope');
+  expect((await release.history()).trim().split('\n').map(line => line.split(' ').slice(1, 3))).toEqual([
+    ['--apply-pull', oldSha], ['--apply-pull', newSha], ['--rollback', oldSha],
+  ]);
+  await page.goto(origin + `/ja/games/${slug}/`);
+  await page.locator('.game-hero [data-trailer-open]').click();
+  const previous = page.getByRole('dialog').locator('video');
+  await expect(previous).toHaveAttribute('src', old.src);
+  await expect.poll(() => previous.evaluate((node: HTMLVideoElement) => node.currentTime)).toBeGreaterThan(0.1);
 });
