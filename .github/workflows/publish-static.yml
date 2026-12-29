@@ -2,13 +2,12 @@ name: Publish static site
 
 on:
   workflow_dispatch:
-    inputs:
-      approved_sha:
-        description: Full approved commit SHA at the tip of main
-        required: true
-        type: string
 
 permissions: {}
+
+env:
+  # Approve the event commit once. Every job and publication gate uses this SHA.
+  APPROVED_SHA: ${{ github.sha }}
 
 concurrency:
   group: production-static-publication
@@ -28,7 +27,6 @@ jobs:
       contents: read
       actions: read
     env:
-      APPROVED_SHA: ${{ inputs.approved_sha }}
       ASTRO_TELEMETRY_DISABLED: "1"
     steps:
       - name: Confirm the dispatched commit is the current main tip
@@ -36,9 +34,14 @@ jobs:
           set -euo pipefail
           [[ "$APPROVED_SHA" =~ ^[a-f0-9]{40}$ && "$APPROVED_SHA" == "$GITHUB_SHA" ]]
           main=$(git ls-remote --exit-code "https://github.com/$GITHUB_REPOSITORY.git" refs/heads/main)
-          [[ "${main%%$'\t'*}" == "$APPROVED_SHA" ]]
+          if [[ "${main%%$'\t'*}" != "$APPROVED_SHA" ]]; then
+            echo "::error::main changed since dispatch. Review the new commit and start a new run."
+            exit 1
+          fi
+          printf 'Approved dispatch commit: %s\n' "$APPROVED_SHA"
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
@@ -79,11 +82,11 @@ jobs:
       actions: read
       contents: write
     env:
-      APPROVED_SHA: ${{ inputs.approved_sha }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
@@ -117,8 +120,16 @@ jobs:
       - name: Upload to a draft and publish the approved SHA
         run: |
           set -euo pipefail
-          main=$(git ls-remote --exit-code "https://github.com/$GITHUB_REPOSITORY.git" refs/heads/main)
-          [[ "${main%%$'\t'*}" == "$APPROVED_SHA" ]]
+          require_current_main() {
+            local main
+            main=$(git ls-remote --exit-code "https://github.com/$GITHUB_REPOSITORY.git" refs/heads/main)
+            if [[ "${main%%$'\t'*}" != "$APPROVED_SHA" ]]; then
+              echo "::error::main changed since dispatch. Review the new commit and start a new run."
+              exit 1
+            fi
+          }
+
+          require_current_main
           tag="lateed-static-$GITHUB_RUN_NUMBER-$APPROVED_SHA"
           bundle="$RUNNER_TEMP/static-publication"
           gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$tag" -f sha="$APPROVED_SHA" --silent
@@ -133,7 +144,6 @@ jobs:
               .draft == true and (.assets | length == 1) and
               (.assets[0] | .name == "lateed-static.zip" and .state == "uploaded" and .digest == $digest and .size == $size)
             '
-          main=$(git ls-remote --exit-code "https://github.com/$GITHUB_REPOSITORY.git" refs/heads/main)
-          [[ "${main%%$'\t'*}" == "$APPROVED_SHA" ]]
+          require_current_main
           gh api --method PATCH "$release_url" -F draft=false -f make_latest=true |
             jq -e '.immutable == true and .draft == false and .prerelease == false'
