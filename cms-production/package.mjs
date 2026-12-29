@@ -69,6 +69,10 @@ const clearWorkflowPlaceholder = `case Kv:{
   return entry?.size ? e.setIn(path,entry) : e.deleteIn(path);
 }`;
 
+// Display the site's input condition without changing Decap widget validation.
+const fieldRequirement = 'children:i?mc(fc,{children:[a,gc("span",{children:` (${o("editor.editorControl.field.optional")})`})]}):a';
+const displayRequirement = 'children:mc(fc,{children:[a,gc("span",{children:` (${e.get("lateed_requirement",i?o("editor.editorControl.field.optional"):"必須")})`})]})';
+
 export async function stageCms(destination) {
   const vendor = join(root, 'cms-prototype/node_modules/decap-cms/dist');
   const bundle = await readFile(join(vendor, 'decap-cms.js'));
@@ -77,7 +81,7 @@ export async function stageCms(destination) {
     createHash('sha256').update(bundle).digest('hex') !== decapIntegrity
     || [
       localAuth, handshakeStart, handshake, acknowledgeOnce, reply, workflowFailure, localeSerialization, localeFallback,
-      collectionLocaleFilter, entryTitle, workflowBranch, removeUntrackedMedia,
+      collectionLocaleFilter, entryTitle, workflowBranch, removeUntrackedMedia, fieldRequirement,
     ].some(fragment => source.split(fragment).length !== 2)
   ) {
     throw new Error('Expected the reviewed Decap 3.20.0 distribution and patch locations.');
@@ -95,7 +99,7 @@ export async function stageCms(destination) {
   await mkdir(privateDir, { mode: 0o700 });
   await mkdir(join(privateDir, 'sessions'), { mode: 0o700 });
 
-  for (const file of ['.htaccess', 'index.html']) {
+  for (const file of ['.htaccess', 'index.html', 'editor.css']) {
     await copyFile(join(sources, 'admin', file), join(admin, file));
   }
   // Expand YAML merges so Decap receives ordinary collection and widget objects.
@@ -135,7 +139,8 @@ export async function stageCms(destination) {
     .replace(collectionLocaleFilter, listBothPostLocales)
     .replace(entryTitle, titleWithEnglishFallback)
     .replace(workflowBranch, createWorkflowRef)
-    .replace(removeUntrackedMedia, rejectUntrackedMedia));
+    .replace(removeUntrackedMedia, rejectUntrackedMedia)
+    .replace(fieldRequirement, displayRequirement));
   for (const file of await readdir(vendor)) {
     if (/^(?:\d+\.decap-cms\.js(?:\.LICENSE\.txt)?|decap-cms\.js\.LICENSE\.txt|[a-f0-9]+\.wasm)$/.test(file)) {
       await copyFile(join(vendor, file), join(outputVendor, file));

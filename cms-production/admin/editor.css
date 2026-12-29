@@ -1,0 +1,64 @@
+/* These class suffixes are the component labels in the pinned Decap bundle. */
+@media (max-width: 799px) {
+  :root [class*="-EditorContainer"] {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    padding-top: 0;
+  }
+
+  :root [class*="-EditorContainer"] > [class*="-ToolbarContainer"] {
+    position: relative;
+    flex: none;
+    flex-wrap: wrap;
+    min-width: 0;
+    height: auto;
+  }
+
+  :root [class*="-EditorContainer"] [class*="-ToolbarSectionBackLink"] {
+    flex: 0 0 100%;
+    height: auto;
+    padding: 8px 12px;
+  }
+
+  :root [class*="-EditorContainer"] [class*="-ToolbarSectionMain"] {
+    height: auto;
+    min-height: 44px;
+    flex-wrap: wrap;
+  }
+
+  :root [class*="-EditorContainer"] [class*="-ToolbarSectionMeta"] {
+    height: auto;
+    min-height: 44px;
+  }
+
+  :root [class*="-EditorContainer"] > :is([class*="-Editor "], [class$="-Editor"]) {
+    flex: 1;
+    width: 100%;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  :root [class*="-EditorContainer"] .SplitPane {
+    position: static !important;
+    display: block !important;
+  }
+
+  :root [class*="-EditorContainer"] .SplitPane > .Pane {
+    width: auto !important;
+    height: auto;
+  }
+
+  :root [class*="-EditorContainer"] .SplitPane > .Pane ~ .Pane {
+    border-top: 1px solid #d7d9dd;
+  }
+
+  :root [class*="-EditorContainer"] .SplitPane > .Resizer {
+    display: none;
+  }
+
+  :root [class*="-EditorContainer"] [class*="-ControlPaneContainer"] {
+    height: auto;
+    overflow: visible;
+  }
+}

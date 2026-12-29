@@ -29,11 +29,64 @@ async function readMain(path, schema) {
   return schema.parse(await response.json());
 }
 
+const localeLabel = { ja: '日本語', en: '英語' };
+const fieldLabels = {
+  title: 'タイトル', body: '本文', sortOrder: '表示順', order: '表示順', genre: 'ジャンル',
+  summary: '概要', excerpt: '概要', storyHeading: 'ストーリー見出し', features: '特徴',
+  'features.title': '見出し', 'features.description': '説明', assetId: '素材',
+  seo: 'SEO タイトル・SEO 説明', 'seo.title': 'SEO タイトル', 'seo.description': 'SEO 説明', ogImage: 'OGP 画像',
+  publication: '公開候補', webApprovalRef: 'Web 承認番号', status: '開発・発売状態',
+  steamUrl: 'Steam URL', demoUrl: '体験版 URL', demoApproved: '体験版の掲載承認',
+  platformLabelCode: 'プラットフォーム', theme: 'テーマ', heroAsset: 'メイン画像', gallery: 'ギャラリー',
+  releaseDate: '発売日', publishDate: '公開日', updatedDate: '更新日', revisedDate: '改定日',
+  type: '種別', important: '重要告知', featuredImage: '記事画像', localeReady: 'この言語の公開承認',
+  gameSlug: '関連作品スラッグ', featuredGameSlug: '注目作品スラッグ', brandIntro: 'ブランド紹介',
+  footerText: 'フッター', contact: '問い合わせ先', state: '掲載状態', email: 'メールアドレス',
+  question: '質問', answer: '回答', link: 'サイト内リンク', label: '表示名', path: 'パス',
+  caption: 'キャプション', alt: '代替テキスト', id: 'ID',
+  ja: '日本語', en: '英語',
+};
+
+function fieldLabel(path) {
+  return path.map((key, index) => {
+    if (typeof key === 'number') return `${key + 1}件目`;
+    if (key === 'seo' && path.length > 1) return 'SEO';
+    if (key === 'items') return '一覧';
+    const parents = path.slice(0, index).filter(part => typeof part === 'string');
+    return fieldLabels[[...parents, key].join('.')] ?? fieldLabels[key] ?? key;
+  }).join(' / ');
+}
+
+function issueMessage(issue, source) {
+  const value = issue.path.reduce((data, key) => data?.[key], source);
+  if (value == null || (typeof value === 'string' && !value.trim() && issue.message.startsWith('Expected plain text'))) {
+    return '必須項目です。入力してください。';
+  }
+  if (issue.code === 'unrecognized_keys') {
+    return `${issue.keys.map(key => fieldLabel([key])).join('・')}はこの設定では入力できません。空欄にしてください。`;
+  }
+  const limit = /^Expected plain text of at most (\d+) characters$/.exec(issue.message)?.[1];
+  if (limit) return `制御文字や < > を含まないテキストを${limit}文字以内で入力してください。`;
+  if (issue.message === 'Expected a valid YYYY-MM-DD date') return '実在する日付を YYYY-MM-DD 形式で入力してください。';
+  if (issue.message.startsWith('Invalid slug')) return '英小文字・数字・ハイフンで最大80文字です。';
+  if (issue.message === 'Expected site links') return '日英ともサイト内パスを指定してください。';
+  if (issue.message === 'Duplicate gallery ID') return '同じ素材は1回まで選択できます。';
+  if (issue.message === 'Decorative alt must be empty in both languages') return '日英両方を入力するか、装飾画像なら両方とも空欄にしてください。';
+  if (issue.path.at(-1) === 'email') return 'メールアドレスを正しい形式で入力してください。';
+  if (issue.path.at(-1) === 'webApprovalRef') return '英数字で始まる英数字・ピリオド・下線・ハイフンで最大120文字です。';
+  if (issue.path.at(-1) === 'features' && issue.code === 'too_big') return '最大8件まで登録できます。';
+  if (issue.path.at(-1) === 'sortOrder' || issue.path.at(-1) === 'order') return '0以上の整数を入力してください。';
+  return '値が入力形式に合っていません。項目の説明を確認してください。';
+}
+
 function parse(schema, data, label) {
   const result = schema.safeParse(data);
   if (!result.success) {
-    const details = result.error.issues.map(({ path, message }) => `${path.join('.')}: ${message}`);
-    throw new Error(`${label} — ${details.join(' / ')}`);
+    const details = result.error.issues.map(issue => {
+      const field = fieldLabel(issue.path);
+      return [field, issueMessage(issue, data)].filter(Boolean).join('：');
+    });
+    throw new Error(`${label} — ${details.join(' ／ ')}`);
   }
   return result.data;
 }
@@ -52,13 +105,13 @@ function emptyObject(value) {
   );
 }
 
-function requireApproval({ publication, webApprovalRef }) {
-  if (publication === 'ready' && !webApprovalRef) throw new Error('ready には Web 承認番号が必要です。');
+function requireApproval({ publication, webApprovalRef }, label) {
+  if (publication === 'ready' && !webApprovalRef) throw new Error(`${label} — ready には Web 承認番号が必要です。`);
 }
 
-function checkAssets(assets, ids) {
-  for (const id of ids) {
-    if (id !== undefined && !assets.has(id)) throw new Error(`承認済み素材が見つかりません (${id})。`);
+function checkAssets(assets, references, label) {
+  for (const [field, id] of references) {
+    if (id !== undefined && !assets.has(id)) throw new Error(`${label} — ${field}：承認済み素材が見つかりません (${id})。`);
   }
 }
 
@@ -73,21 +126,25 @@ function markdownData(collection, record, locale, assets) {
     normalized.gallery ??= [];
     normalized.features = (normalized.features ?? []).map((item) => optionalFields(item, ['assetId']));
   }
-  const validated = parse(markdownSchemas[collection], normalized, locale);
-  requireApproval(validated);
+  const label = localeLabel[locale];
+  const validated = parse(markdownSchemas[collection], normalized, label);
+  requireApproval(validated, label);
   if (collection === 'posts' && validated.publication === 'ready' && !validated.publishDate) {
-    throw new Error('ready のニュースには公開日が必要です。');
+    throw new Error(`${label} — ready のニュースには公開日が必要です。`);
   }
-  checkAssets(assets, [validated.seo.ogImage, validated.heroAsset, validated.featuredImage,
-    ...(validated.gallery ?? []), ...(validated.features ?? []).map(({ assetId }) => assetId)]);
+  checkAssets(assets, [
+    ['OGP 画像', validated.seo.ogImage], ['メイン画像', validated.heroAsset], ['記事画像', validated.featuredImage],
+    ...(validated.gallery ?? []).map((id, index) => [`ギャラリー ${index + 1}件目`, id]),
+    ...(validated.features ?? []).map(({ assetId }, index) => [`特徴 ${index + 1}件目の素材`, assetId]),
+  ], label);
   if (typeof body !== 'string' || !body.trim() || Array.from(body).length > 32_000) {
-    throw new Error(`${locale} — 本文は必須です（32,000文字まで）。`);
+    throw new Error(`${label} — 本文は必須です（32,000文字まで）。`);
   }
   const result = { ...validated, body };
   // Keep the site's default when the optional field was absent from the entry.
   if (collection === 'games' && normalized.demoApproved === undefined) delete result.demoApproved;
   if (new TextEncoder().encode(markdownFormat.toFile(result)).byteLength > 128 * 1024) {
-    throw new Error(`${locale} — Markdown は128 KiBまでです。`);
+    throw new Error(`${label} — Markdown は128 KiBまでです。`);
   }
   return result;
 }
@@ -157,7 +214,7 @@ async function saveJson(collection, data) {
       const faq = parse(faqSchema, { ...data, items }, 'FAQ');
       const ids = new Set(faq.items.map(({ id }) => id));
       if (ids.size !== faq.items.length) throw new Error('FAQ ID が重複しています。');
-      faq.items.forEach(requireApproval);
+      faq.items.forEach((item, index) => requireApproval(item, `FAQ ${index + 1}件目（${item.id}）`));
       const previous = await readMain(faqPath, faqSchema);
       if (previous.items.some(({ id }) => !ids.has(id))) throw new Error('保存済みの FAQ ID は変更・削除できません。');
       return faq;

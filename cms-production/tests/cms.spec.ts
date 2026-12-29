@@ -571,7 +571,20 @@ test('creates bilingual news and moves its PR to review', async ({ cms: { page, 
   await page.getByLabel(/^SEO タイトル/).last().fill('English news');
   await page.getByLabel(/^SEO 説明/).last().fill('English search description');
   await page.getByLabel(/^本文（/).last().fill('## News\n\nThe article body.');
-  for (const field of await page.getByLabel(/^この言語の公開承認/).all()) await field.click();
+  await page.getByRole('combobox', { name: /^公開候補/ }).first().click();
+  await page.getByRole('option', { name: 'ready', exact: true }).click();
+  await page.getByLabel(/^Web 承認番号/).first().fill('ISOLATED-APPROVAL');
+  await page.getByRole('combobox', { name: /^種別/ }).first().click();
+  await page.getByRole('option', { name: 'update', exact: true }).click();
+  await page.getByLabel(/^更新日（/).first().fill('2026-01-02');
+  await page.getByRole('combobox', { name: /^記事画像/ }).first().fill('fixture-concept');
+  await page.getByRole('option', { name: /fixture-concept/ }).click();
+  await page.getByLabel(/^重要告知/).first().click();
+  await page.getByLabel(/^この言語の公開承認/).first().click();
+  await page.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: '重要告知には日英両方の掲載承認が必要です' })).toBeVisible();
+  expect(github.writes).toEqual([]);
+  await page.getByLabel(/^この言語の公開承認/).last().click();
   await capture(page, '02-bilingual-news');
 
   const pull = await save(page, github, 'posts', 'isolated-news');
@@ -582,7 +595,10 @@ test('creates bilingual news and moves its PR to review', async ({ cms: { page, 
     expect(raw).toMatch(/publishDate: "2026-01-01"/);
     return postSchema.parse(parseFrontmatter(raw).frontmatter);
   });
-  expect(en!.title).toBe('English news');
+  expect(en).toMatchObject({
+    title: 'English news', important: true, localeReady: true, publication: 'ready',
+    type: 'update', updatedDate: '2026-01-02', featuredImage: 'fixture-concept',
+  });
   expect(ja!.title).toBe('日本語のお知らせ');
   expect(postShared.strip().parse(en)).toEqual(postShared.strip().parse(ja));
 
@@ -605,7 +621,10 @@ test('creates bilingual news and moves its PR to review', async ({ cms: { page, 
   await preview.apply(github, pull.head.sha);
   await preview.build();
   expect(await preview.page('ja/news/isolated-news')).toContain('日本語のお知らせ');
-  expect(await preview.page('en/news/isolated-news')).toContain('The updated article body.');
+  const article = await preview.page('en/news/isolated-news');
+  expect(article).toContain('The updated article body.');
+  expect(article).toContain('/media/fixture-concept.png');
+  expect(article).toContain('2026-01-02');
 });
 
 async function fillLocalized(page: Page, index: number, title: string) {
@@ -644,7 +663,7 @@ test('rejects invalid and duplicate slugs and preserves unedited game fields', a
   await expect(page.getByLabel(/URL スラッグ/).first()).toHaveValue('fixture-existing-game');
   await expect(page.getByLabel(/URL スラッグ/).first()).not.toBeEditable();
   await expect(page.getByRole('button', { name: /削除|公開する/ })).toHaveCount(0);
-  await page.getByLabel('表示順', { exact: true }).first().fill('12');
+  await page.getByLabel('表示順 (必須)', { exact: true }).first().fill('12');
   await page.getByLabel(/^タイトル/).last().fill('English game revised');
 
   const selector = page.getByRole('combobox', { name: /メイン画像/ }).first();
@@ -652,6 +671,11 @@ test('rejects invalid and duplicate slugs and preserves unedited game fields', a
   await expect(page.getByRole('option', { name: /unapproved-id/ })).toHaveCount(0);
   await selector.fill('fixture-concept');
   await page.getByRole('option', { name: /fixture-concept/ }).click();
+  const gallery = page.getByRole('combobox', { name: /ギャラリー/ }).first();
+  for (const id of ['fixture-concept', 'fixture-hero']) {
+    await gallery.fill(id);
+    await page.getByRole('option', { name: new RegExp(id) }).click();
+  }
   const rawRegistry = 'https://raw.githubusercontent.com' + rawPrefix + 'src/content/media/registry.json';
   const registry = mediaSchema.parse(JSON.parse(github.raw('src/content/media/registry.json')!));
   registry.items.find(({ id }) => id === 'fixture-concept')!.webApproved = false;
@@ -677,14 +701,18 @@ test('rejects invalid and duplicate slugs and preserves unedited game fields', a
     const saved = parseFrontmatter(github.raw(path, updated.head.sha)!);
     expect(saved.content).toBe(original.content);
     expect(saved.frontmatter).toEqual({
-      ...original.frontmatter, sortOrder: 12, heroAsset: 'fixture-concept',
+      ...original.frontmatter, sortOrder: 12, heroAsset: 'fixture-concept', gallery: ['fixture-concept', 'fixture-hero'],
       ...(lang === 'en' && { title: 'English game revised' }),
     });
   }
 
   await preview.apply(github, created.head.sha, updated.head.sha);
   await preview.build();
-  expect(await preview.page('en/games/fixture-existing-game')).toContain('English game revised');
+  const detail = await preview.page('en/games/fixture-existing-game');
+  expect(detail).toContain('English game revised');
+  expect([...detail.matchAll(/<a href="([^"]+)" data-gallery-image/g)].map(match => match[1])).toEqual([
+    '/media/fixture-concept.png', '/media/fixture-hero.png',
+  ]);
   expect(await preview.page('ja/games/isolated-game')).toContain('作品の日本語');
 });
 
@@ -752,13 +780,16 @@ test('saves site and contact JSON and rejects an invalid contact state', async (
   await page.getByTestId('settings').click();
   await page.getByRole('link', { name: 'サイト設定・問い合わせ先', exact: true })
     .and(page.locator('a[href="#/collections/settings/entries/site"]')).click();
-  await page.getByLabel('日本語', { exact: true }).first().fill('日本語の紹介');
-  await page.getByLabel('English', { exact: true }).first().fill('English introduction');
+  await page.getByLabel('日本語 (必須)', { exact: true }).first().fill('日本語の紹介');
+  await page.getByLabel('English (必須)', { exact: true }).first().fill('English introduction');
   await page.getByRole('combobox', { name: /掲載状態/ }).click();
   await page.getByRole('option', { name: 'preparing' }).click();
   await page.getByLabel(/^メールアドレス/).fill('owner@example.invalid');
+  await page.getByLabel(/^注目作品スラッグ/).fill('fixture-existing-game');
+  await page.getByLabel('日本語 (条件付き必須)', { exact: true }).fill('日本語フッター');
+  await page.getByLabel('English (条件付き必須)', { exact: true }).fill('English footer');
   await page.getByRole('button', { name: '保存', exact: true }).click();
-  await expect(page.getByText(/Unrecognized key/)).toBeVisible();
+  await expect(page.getByText(/メールアドレス.*はこの設定では入力できません/)).toBeVisible();
   expect(github.writes).toEqual([]);
   await page.getByRole('combobox', { name: /掲載状態/ }).click();
   await page.getByRole('option', { name: 'available' }).click();
@@ -770,13 +801,18 @@ test('saves site and contact JSON and rejects an invalid contact state', async (
   const result = settingsSchema.parse(JSON.parse(github.raw(path, pull.head.sha)!));
   expect(result).toEqual({
     ...JSON.parse(github.raw(path)!),
+    featuredGameSlug: 'fixture-existing-game',
     brandIntro: { ja: '日本語の紹介', en: 'English introduction' },
+    footerText: { ja: '日本語フッター', en: 'English footer' },
     contact: { state: 'available', email: 'owner@example.invalid', webApprovalRef: 'ISOLATED-APPROVAL' },
   });
 
   await preview.apply(github, pull.head.sha);
   await preview.build();
-  expect(await preview.page('ja')).toContain('日本語の紹介');
+  const home = await preview.page('ja');
+  expect(home).toContain('日本語の紹介');
+  expect(home).toContain('日本語フッター');
+  expect(home).toContain('/ja/games/fixture-existing-game/');
   expect(await preview.page('en/support')).toContain('mailto:owner@example.invalid');
 });
 
@@ -786,16 +822,17 @@ test('saves FAQ JSON and edits the existing privacy policy in both languages', a
   await page.getByRole('link', { name: 'FAQ 一覧' }).click();
   await expect(page.getByRole('button', { name: /add|追加/i })).toHaveCount(1);
   await page.getByRole('button', { name: /add|追加/i }).click();
-  await page.getByLabel('FAQ ID', { exact: true }).fill('isolated-faq');
-  await page.getByLabel('日本語', { exact: true }).nth(0).fill('質問');
-  await page.getByLabel('English', { exact: true }).nth(0).fill('Question');
-  await page.getByLabel('日本語', { exact: true }).nth(1).fill('回答');
-  await page.getByLabel('English', { exact: true }).nth(1).fill('Answer');
+  await page.getByLabel('FAQ ID (必須)', { exact: true }).fill('isolated-faq');
+  await page.getByLabel(/^関連作品スラッグ/).fill('fixture-existing-game');
+  await page.getByLabel('日本語 (必須)', { exact: true }).nth(0).fill('質問');
+  await page.getByLabel('English (必須)', { exact: true }).nth(0).fill('Question');
+  await page.getByLabel('日本語 (必須)', { exact: true }).nth(1).fill('回答');
+  await page.getByLabel('English (必須)', { exact: true }).nth(1).fill('Answer');
   await capture(page, '05-faq');
   const faq = await save(page, github, 'faq', 'faq');
   expect(github.files(faq.head.sha)).toEqual(['src/content/support/faq.json']);
   const result = faqSchema.parse(JSON.parse(github.raw('src/content/support/faq.json', faq.head.sha)!));
-  expect(result.items[0]).toMatchObject({ id: 'isolated-faq', question: { ja: '質問', en: 'Question' }, answer: { ja: '回答', en: 'Answer' } });
+  expect(result.items[0]).toMatchObject({ id: 'isolated-faq', gameSlug: 'fixture-existing-game', question: { ja: '質問', en: 'Question' }, answer: { ja: '回答', en: 'Answer' } });
 
   await page.getByRole('link', { name: /FAQ.*エントリを作成中/ }).click();
   await page.getByTestId('legal').click();
@@ -805,6 +842,7 @@ test('saves FAQ JSON and edits the existing privacy policy in both languages', a
     const body = page.getByLabel(/^本文（/).nth(index);
     await expect(body).not.toBeEmpty();
     await body.fill((await body.inputValue()) + `\n## ${title}\n\n${title}\n`);
+    await page.getByLabel(/^改定日（/).nth(index).fill('2026-06-01');
   }
   await capture(page, '06-privacy');
   const legal = await save(page, github, 'legal', 'privacy');
@@ -812,7 +850,7 @@ test('saves FAQ JSON and edits the existing privacy policy in both languages', a
   for (const path of files) {
     const saved = parseFrontmatter(github.raw(path, legal.head.sha)!);
     const original = parseFrontmatter(github.raw(path)!);
-    expect(legalSchema.parse(saved.frontmatter)).toEqual(legalSchema.parse(original.frontmatter));
+    expect(legalSchema.parse(saved.frontmatter)).toEqual({ ...legalSchema.parse(original.frontmatter), revisedDate: '2026-06-01' });
     expect(saved.content).toContain(original.content.trim());
   }
 
@@ -830,16 +868,16 @@ test('only edits text in the approved media registry and exposes no upload contr
   await page.getByRole('link', { name: '素材レジストリ' }).click();
   await expect(page.getByRole('button', { name: /追加|削除|アップロード/ })).toHaveCount(0);
   const registryRows = page.locator('[id^="items-field-"]').getByRole('button');
-  await expect(page.getByText(/brand-logo-ivory.*キャプション/)).toBeVisible();
+  await expect(page.getByText(/^brand-logo-ivory · .*キャプション$/)).toBeVisible();
   await expect(registryRows.nth(1)).toBeVisible();
   await registryRows.nth(1).click();
-  await expect(page.getByLabel('素材 ID', { exact: true }).first()).not.toBeEditable();
-  await expect(page.getByLabel('公開パス', { exact: true }).first()).toHaveValue('/media/brand-logo-ivory.png');
-  await page.getByLabel('日本語', { exact: true }).first().fill('ロゴのキャプション');
-  await page.getByLabel('English', { exact: true }).first().fill('Logo caption');
+  await expect(page.getByLabel('素材 ID (必須)', { exact: true }).first()).not.toBeEditable();
+  await expect(page.getByLabel('公開パス (必須)', { exact: true }).first()).toHaveValue('/media/brand-logo-ivory.png');
+  await page.getByLabel('日本語 (必須)', { exact: true }).first().fill('ロゴのキャプション');
+  await page.getByLabel('English (必須)', { exact: true }).first().fill('Logo caption');
   await page.getByLabel(/^日本語の代替テキスト/).first().fill('ロゴ');
   await page.getByRole('button', { name: '保存', exact: true }).click();
-  await expect(page.getByText(/Decorative alt must be empty in both languages/)).toBeVisible();
+  await expect(page.getByText(/代替テキスト：日英両方を入力するか/)).toBeVisible();
   expect(github.writes).toEqual([]);
   await page.getByLabel(/^英語の代替テキスト/).first().fill('Logo');
   const path = 'src/content/media/registry.json';
@@ -876,10 +914,53 @@ for (const [index, lang] of ['ja', 'en'].entries()) {
     const path = `src/content/posts/${lang}/${slug}.md`;
     await page.getByLabel(/URL スラッグ/).first().fill(slug);
     await page.getByLabel(/^公開日（/).first().fill('2026-01-01');
-    await fillLocalized(page, index, title);
+    await page.getByLabel(/^タイトル/).nth(index).fill(title);
     await page.getByLabel(/^概要/).nth(index).fill(title);
+    const seoTitle = page.getByLabel('SEO タイトル (条件付き必須)', { exact: true }).nth(index);
+    const seoDescription = page.getByLabel('SEO 説明 (条件付き必須)', { exact: true }).nth(index);
+    const body = page.getByLabel(/^本文（/).nth(index);
+    const saveButton = page.getByRole('button', { name: '保存', exact: true });
+    const validation = page.getByRole('alert');
+    const language = lang === 'ja' ? '日本語' : '英語';
+    const og = page.getByRole('combobox', { name: /OGP 画像.*任意/ }).nth(index);
+
+    if (lang === 'ja') {
+      await seoTitle.evaluate(input => input.scrollIntoView({ block: 'center' }));
+      await capture(page, '08-news-seo-desktop');
+      await page.setViewportSize({ width: 390, height: 844 });
+    }
+    await expect(og).toBeVisible();
+    await body.fill(`## ${title}\n\n${title}`);
+    await expect(seoTitle).toBeEmpty();
+    await expect(seoDescription).toBeEmpty();
+    await saveButton.click();
+    await expect(validation.filter({ hasText: language }).last()).toContainText(/SEO タイトル.*SEO 説明.*必須項目です/);
+    expect(github.writes).toHaveLength(0);
+    if (lang === 'ja') {
+      const bounds = await seoTitle.boundingBox();
+      expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(390);
+      await seoTitle.scrollIntoViewIfNeeded();
+      await expect(seoTitle).toBeInViewport();
+      await capture(page, '09-news-seo-mobile');
+    }
+
+    await seoTitle.fill('Updated SEO title');
+    await saveButton.click();
+    await expect(validation.filter({ hasText: language }).last()).toContainText('SEO 説明：必須項目です');
+    await expect(validation.filter({ hasText: language }).last()).not.toContainText('SEO タイトル・SEO 説明');
+    expect(github.writes).toHaveLength(0);
+
+    await seoDescription.fill('Updated SEO description');
+    await body.fill('');
+    await saveButton.click();
+    await expect(validation.filter({ hasText: language }).last()).toContainText('本文は必須です');
+    expect(github.writes).toHaveLength(0);
+    await body.fill(`## ${title}\n\n${title}`);
     const pull = await save(page, github, 'posts', slug);
     expect(github.files(pull.head.sha)).toEqual([path]);
+    expect(parseFrontmatter(github.raw(path, pull.head.sha)!).frontmatter.seo).toEqual({
+      title: 'Updated SEO title', description: 'Updated SEO description',
+    });
 
     await expect(page.getByRole('button', { name: /ステータス.*下書き/ })).toBeVisible();
     await expect(page.getByLabel(/^タイトル/).nth(index)).toHaveValue(title);
@@ -906,17 +987,20 @@ test('rejects missing approval before saving and rejects invalid saved links and
   await page.getByTestId('posts').click();
   await page.getByRole('link', { name: /ニュース.*エントリを作成/ }).click();
   await page.getByLabel(/URL スラッグ/).first().fill(slug);
-  await page.getByLabel(/^公開日（/).first().fill('2026-01-01');
   await fillLocalized(page, 0, '検証用のお知らせ');
   await page.getByLabel(/^概要/).first().fill('検証用の概要');
   await page.getByLabel(/^この言語の公開承認/).first().click();
-  await page.getByRole('combobox', { name: '公開候補', exact: true }).first().click();
+  await page.getByRole('combobox', { name: '公開候補 (必須)', exact: true }).first().click();
   await page.getByRole('option', { name: 'ready', exact: true }).click();
   await page.getByRole('button', { name: '保存', exact: true }).click();
   await expect(page.getByRole('alert').filter({ hasText: 'ready には Web 承認番号が必要です' })).toBeVisible();
   expect(github.writes).toEqual([]);
 
   await page.getByLabel(/^Web 承認番号/).first().fill('ISOLATED-APPROVAL');
+  await page.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: /日本語.*公開日が必要です/ })).toBeVisible();
+  expect(github.writes).toEqual([]);
+  await page.getByLabel(/^公開日（/).first().fill('2026-01-01');
   const body = page.getByLabel(/^本文（/).first();
   await body.fill('[範囲外](https://example.invalid/)');
   const pull = await save(page, github, 'posts', slug);

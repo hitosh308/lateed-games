@@ -35,17 +35,17 @@ collections:
     slug_collision: reject
     editor: &no-preview { preview: false }
     fields:
-      - &entry-slug { label: URL スラッグ, name: entrySlug, widget: entry-slug, required: false, hint: '新規作成時のみ指定。英小文字・数字・ハイフン、最大80文字。' }
+      - &entry-slug { label: URL スラッグ, name: entrySlug, widget: entry-slug, required: false, lateed_requirement: 条件付き必須, hint: '新規作成時は必須。英小文字・数字・ハイフンで最大80文字。保存後は変更できません。' }
       - &shared-version { label: スキーマ, name: schemaVersion, widget: hidden, default: 1, i18n: duplicate }
       - &shared-publication { label: 公開候補, name: publication, widget: select, options: [draft, ready], default: draft, i18n: duplicate }
-      - &shared-approval { label: Web 承認番号, name: webApprovalRef, widget: string, required: false, i18n: duplicate }
-      - { label: 表示順, name: sortOrder, widget: number, value_type: int, min: 0, default: 0, i18n: duplicate }
+      - &shared-approval { label: Web 承認番号, name: webApprovalRef, widget: string, required: false, i18n: duplicate, lateed_requirement: 条件付き必須, hint: '公開候補が ready のとき必須。英数字で始まる英数字・ピリオド・下線・ハイフンで最大120文字。' }
+      - { label: 表示順, name: sortOrder, widget: number, value_type: int, min: 0, default: 0, i18n: duplicate, hint: '0以上の整数。小さい番号から表示します。' }
       - { label: 開発・発売状態, name: status, widget: select, options: [development, announced, released, on_sale], default: development, i18n: duplicate }
-      - { label: プラットフォーム, name: platformLabelCode, widget: select, options: [steam_planned, steam], default: steam_planned, i18n: duplicate }
-      - { label: Steam URL, name: steamUrl, widget: string, required: false, i18n: duplicate }
-      - { label: 体験版 URL, name: demoUrl, widget: string, required: false, i18n: duplicate }
-      - { label: 体験版の掲載承認, name: demoApproved, widget: boolean, required: false, i18n: duplicate }
-      - { label: 発売日（YYYY-MM-DD）, name: releaseDate, widget: string, required: false, i18n: duplicate }
+      - { label: プラットフォーム, name: platformLabelCode, widget: select, options: [steam_planned, steam], default: steam_planned, i18n: duplicate, hint: '開発中は steam_planned、その他は steam を選択してください。' }
+      - { label: Steam URL, name: steamUrl, widget: string, required: false, i18n: duplicate, lateed_requirement: 条件付き必須, hint: '開発中は空欄。正式公開ビルドでは、開発中以外の ready 作品に必須。https://store.steampowered.com/app/数字/ の形式。' }
+      - { label: 体験版 URL, name: demoUrl, widget: string, required: false, i18n: duplicate, lateed_requirement: 条件付き必須, hint: '体験版の掲載承認をオンにする場合は必須。https://play.lateed-games.com/作品スラッグ/ の形式。' }
+      - { label: 体験版の掲載承認, name: demoApproved, widget: boolean, required: false, i18n: duplicate, hint: 'オンにする場合は体験版 URL と Web 承認番号が必要です。' }
+      - { label: 発売日（YYYY-MM-DD）, name: releaseDate, widget: string, required: false, i18n: duplicate, hint: 'YYYY-MM-DD。開発中は空欄。発売告知済みなら過去の日付、発売済み・販売中なら未来の日付は指定できません。' }
       - { label: テーマ, name: theme, widget: select, options: [brand, the-last-world], default: brand, i18n: duplicate }
       - &hero
         label: メイン画像
@@ -58,21 +58,22 @@ collections:
         display_fields: ['items.*.id', 'items.*.caption.ja']
         required: false
         i18n: duplicate
-      - { <<: *hero, label: ギャラリー, name: gallery, multiple: true, default: [] }
-      - &title { label: タイトル, name: title, widget: string, i18n: true }
-      - { label: ジャンル, name: genre, widget: string, i18n: true }
-      - { label: 概要, name: summary, widget: text, i18n: true }
-      - { label: ストーリー見出し, name: storyHeading, widget: string, i18n: true, required: false }
+      - { <<: *hero, label: ギャラリー, name: gallery, multiple: true, default: [], hint: '承認済み素材を表示順に選択。同じ素材は1回まで。' }
+      - &title { label: タイトル, name: title, widget: string, i18n: true, hint: 'プレーンテキストで最大120文字。' }
+      - { label: ジャンル, name: genre, widget: string, i18n: true, hint: 'プレーンテキストで最大120文字。' }
+      - { label: 概要, name: summary, widget: text, i18n: true, hint: 'プレーンテキストで最大300文字。' }
+      - { label: ストーリー見出し, name: storyHeading, widget: string, i18n: true, required: false, hint: 'プレーンテキストで最大80文字。' }
       - label: 特徴
         name: features
         widget: list
         default: []
         max: 8
+        hint: '最大8件。各項目に見出しと説明を入力してください。'
         required: false
         i18n: true
         fields:
-          - { label: 見出し, name: title, widget: string, i18n: true }
-          - { label: 説明, name: description, widget: text, i18n: true }
+          - { label: 見出し, name: title, widget: string, i18n: true, hint: '特徴を追加したら必須。プレーンテキストで最大80文字。' }
+          - { label: 説明, name: description, widget: text, i18n: true, hint: '特徴を追加したら必須。プレーンテキストで最大300文字。' }
           - { <<: *hero, label: 素材, name: assetId, i18n: true }
       - &seo
         label: SEO
@@ -80,10 +81,10 @@ collections:
         widget: object
         i18n: true
         fields:
-          - { label: SEO タイトル, name: title, widget: string, i18n: true }
-          - { label: SEO 説明, name: description, widget: text, i18n: true }
+          - { label: SEO タイトル, name: title, widget: string, i18n: true, hint: 'プレーンテキストで最大80文字。' }
+          - { label: SEO 説明, name: description, widget: text, i18n: true, hint: 'プレーンテキストで最大200文字。' }
           - { <<: *hero, label: OGP 画像, name: ogImage, i18n: true }
-      - &body { label: 本文（Markdown）, name: body, widget: text, i18n: true, hint: '見出しは ## から。画像は承認済み素材欄から指定してください。' }
+      - &body { label: 本文（Markdown）, name: body, widget: text, i18n: true, hint: '最大32,000文字。見出しは ## から。HTML は使用できません。画像は承認済み素材欄から指定してください。' }
 
   - name: posts
     label: ニュース（日英）
@@ -104,20 +105,22 @@ collections:
       - *shared-approval
       - { label: 種別, name: type, widget: select, options: [announcement, devlog, update], default: announcement, i18n: duplicate }
       - { label: 重要告知, name: important, widget: boolean, required: false, default: false, i18n: duplicate }
-      - { label: 関連作品スラッグ, name: gameSlug, widget: string, required: false, i18n: duplicate }
-      - { label: 公開日（YYYY-MM-DD）, name: publishDate, widget: string, required: false, i18n: duplicate }
-      - { label: 更新日（YYYY-MM-DD）, name: updatedDate, widget: string, required: false, i18n: duplicate }
+      - { label: 関連作品スラッグ, name: gameSlug, widget: string, required: false, i18n: duplicate, hint: '既存作品のスラッグ。英小文字・数字・ハイフンで最大80文字。' }
+      - { label: 公開日（YYYY-MM-DD）, name: publishDate, widget: string, required: false, i18n: duplicate, lateed_requirement: 条件付き必須, hint: 'ready のとき必須。YYYY-MM-DD。正式公開時に未来の日付は指定できません。' }
+      - { label: 更新日（YYYY-MM-DD）, name: updatedDate, widget: string, required: false, i18n: duplicate, hint: 'YYYY-MM-DD。公開日以降かつビルド日以前。指定する場合は公開日も必要です。' }
       - { <<: *hero, label: 記事画像, name: featuredImage }
-      - { label: この言語の公開承認, name: localeReady, widget: boolean, required: false, default: false, i18n: true }
-      - { <<: *title, required: false }
-      - { label: 概要, name: excerpt, widget: text, i18n: true, required: false }
+      - { label: この言語の公開承認, name: localeReady, widget: boolean, required: false, default: false, i18n: true, lateed_requirement: 条件付き必須, hint: '公開候補が ready の重要告知は日英両方でオンにしてください。その他の記事は掲載する言語だけオンにします。' }
+      - { <<: *title, required: false, lateed_requirement: 条件付き必須, hint: 'この言語の記事を入力する場合は必須。最大120文字。' }
+      - { label: 概要, name: excerpt, widget: text, i18n: true, required: false, lateed_requirement: 条件付き必須, hint: 'この言語の記事を入力する場合は必須。最大300文字。' }
       - <<: *seo
         required: false
+        lateed_requirement: 条件付き必須
+        hint: 'この言語の記事を入力する場合はタイトルと説明が必須。OGP 画像は任意です。'
         fields:
-          - { label: SEO タイトル, name: title, widget: string, i18n: true, required: false }
-          - { label: SEO 説明, name: description, widget: text, i18n: true, required: false }
+          - { label: SEO タイトル, name: title, widget: string, i18n: true, required: false, lateed_requirement: 条件付き必須, hint: 'この言語の記事を入力する場合は必須。最大80文字。' }
+          - { label: SEO 説明, name: description, widget: text, i18n: true, required: false, lateed_requirement: 条件付き必須, hint: 'この言語の記事を入力する場合は必須。最大200文字。' }
           - { <<: *hero, label: OGP 画像, name: ogImage, i18n: true }
-      - { <<: *body, required: false }
+      - { <<: *body, required: false, lateed_requirement: 条件付き必須, hint: 'この言語の記事を入力する場合は必須。Markdown で最大32,000文字。HTML は使用できません。入力しない言語は空欄のままにできます。' }
 
   - name: settings
     label: サイト設定・問い合わせ先
@@ -133,28 +136,28 @@ collections:
           - &version { label: スキーマ, name: schemaVersion, widget: hidden, default: 1 }
           - { label: サイト名, name: siteName, widget: hidden, default: LATEED GAMES }
           - { label: 既定言語, name: defaultLocale, widget: hidden, default: ja }
-          - { label: 注目作品スラッグ, name: featuredGameSlug, widget: string, required: false }
+          - { label: 注目作品スラッグ, name: featuredGameSlug, widget: string, required: false, hint: '既存作品のスラッグ。空欄の場合は表示順の先頭作品を表示します。' }
           - label: ブランド紹介
             name: brandIntro
             widget: object
-            fields: &bilingual-text
-              - { label: 日本語, name: ja, widget: text }
-              - { label: English, name: en, widget: text }
+            fields:
+              - { label: 日本語, name: ja, widget: text, hint: 'プレーンテキストで最大300文字。' }
+              - { label: English, name: en, widget: text, hint: 'プレーンテキストで最大300文字。' }
           - label: フッター
             name: footerText
             widget: object
             required: false
             fields:
-              - { label: 日本語, name: ja, widget: text, required: false }
-              - { label: English, name: en, widget: text, required: false }
+              - { label: 日本語, name: ja, widget: text, required: false, lateed_requirement: 条件付き必須, hint: 'フッターを設定する場合は日英両方を入力。最大300文字。' }
+              - { label: English, name: en, widget: text, required: false, lateed_requirement: 条件付き必須, hint: 'フッターを設定する場合は日英両方を入力。最大300文字。' }
           - { label: SNS リンク, name: socialLinks, widget: hidden, default: [] }
           - label: 問い合わせ先
             name: contact
             widget: object
             fields:
               - { label: 掲載状態, name: state, widget: select, options: [preparing, available], default: preparing }
-              - { label: メールアドレス, name: email, widget: string, required: false }
-              - { label: Web 承認番号, name: webApprovalRef, widget: string, required: false }
+              - { label: メールアドレス, name: email, widget: string, required: false, lateed_requirement: 条件付き必須, hint: '掲載状態が available のとき必須。例 name@example.com。準備中は空欄。' }
+              - { label: Web 承認番号, name: webApprovalRef, widget: string, required: false, lateed_requirement: 条件付き必須, hint: '掲載状態が available のとき必須。英数字で始まる英数字・ピリオド・下線・ハイフンで最大120文字。準備中は空欄。' }
             hint: '掲載する場合はメールアドレスと Web 承認番号が必須。準備中に戻す場合は両欄を空にしてください。'
 
   - name: faq
@@ -177,33 +180,44 @@ collections:
             required: false
             allow_remove: false
             fields:
-              - { label: FAQ ID, name: id, widget: string, hint: '保存済みの ID は変更できません。' }
-              - { label: 関連作品スラッグ, name: gameSlug, widget: string, required: false }
-              - { label: 表示順, name: order, widget: number, value_type: int, min: 0, default: 0 }
+              - { label: FAQ ID, name: id, widget: string, hint: '英小文字・数字・ハイフンで最大80文字。保存済みの ID は変更できません。' }
+              - { label: 関連作品スラッグ, name: gameSlug, widget: string, required: false, hint: '既存作品のスラッグ。英小文字・数字・ハイフンで最大80文字。' }
+              - { label: 表示順, name: order, widget: number, value_type: int, min: 0, default: 0, hint: '0以上の整数。小さい番号から表示します。' }
               - { label: 公開候補, name: publication, widget: select, options: [draft, ready], default: draft }
-              - { label: Web 承認番号, name: webApprovalRef, widget: string, required: false }
-              - { label: 質問, name: question, widget: object, fields: *bilingual-text }
-              - { label: 回答, name: answer, widget: object, fields: *bilingual-text }
-              - { label: 更新日（YYYY-MM-DD）, name: updatedDate, widget: string, required: false }
+              - { label: Web 承認番号, name: webApprovalRef, widget: string, required: false, lateed_requirement: 条件付き必須, hint: 'ready のとき必須。英数字で始まる英数字・ピリオド・下線・ハイフンで最大120文字。' }
+              - label: 質問
+                name: question
+                widget: object
+                fields:
+                  - { label: 日本語, name: ja, widget: text, hint: 'プレーンテキストで最大200文字。' }
+                  - { label: English, name: en, widget: text, hint: 'プレーンテキストで最大200文字。' }
+              - label: 回答
+                name: answer
+                widget: object
+                fields:
+                  - { label: 日本語, name: ja, widget: text, hint: '最大3,000文字。改行可。' }
+                  - { label: English, name: en, widget: text, hint: '最大3,000文字。改行可。' }
+              - { label: 更新日（YYYY-MM-DD）, name: updatedDate, widget: string, required: false, hint: 'YYYY-MM-DD。ビルド日以前の日付。' }
               - label: サイト内リンク
                 name: link
                 widget: object
                 required: false
+                hint: 'リンクを設定する場合は日英の表示名とリンク先をすべて入力してください。'
                 fields:
                   - label: リンクの表示名
                     name: label
                     widget: object
                     required: false
                     fields:
-                      - { label: 日本語の表示名, name: ja, widget: string, required: false }
-                      - { label: 英語の表示名, name: en, widget: string, required: false }
+                      - { label: 日本語の表示名, name: ja, widget: string, required: false, lateed_requirement: 条件付き必須, hint: 'サイト内リンクを設定する場合は必須。最大80文字。' }
+                      - { label: 英語の表示名, name: en, widget: string, required: false, lateed_requirement: 条件付き必須, hint: 'サイト内リンクを設定する場合は必須。最大80文字。' }
                   - label: リンク先
                     name: path
                     widget: object
                     required: false
                     fields:
-                      - { label: 日本語パス, name: ja, widget: string, required: false }
-                      - { label: 英語パス, name: en, widget: string, required: false }
+                      - { label: 日本語パス, name: ja, widget: string, required: false, lateed_requirement: 条件付き必須, hint: 'サイト内リンクを設定する場合は必須。/ja/ などのサイト内パス。最大500文字。' }
+                      - { label: 英語パス, name: en, widget: string, required: false, lateed_requirement: 条件付き必須, hint: 'サイト内リンクを設定する場合は必須。/en/ などのサイト内パス。最大500文字。' }
 
   - name: legal
     label: プライバシーポリシー（日英）
@@ -223,7 +237,7 @@ collections:
       - { <<: *shared-publication, i18n: true }
       - { <<: *shared-approval, i18n: true }
       - *title
-      - { label: 改定日（YYYY-MM-DD）, name: revisedDate, widget: string, i18n: true }
+      - { label: 改定日（YYYY-MM-DD）, name: revisedDate, widget: string, i18n: true, hint: 'YYYY-MM-DD。ビルド日以前の日付。' }
       - *seo
       - *body
 
@@ -260,11 +274,16 @@ collections:
               - { label: Web 承認, name: webApproved, widget: hidden }
               - { label: GitHub 承認番号, name: githubApprovalRef, widget: hidden }
               - { label: Web 承認番号, name: webApprovalRef, widget: hidden }
-              - { label: キャプション, name: caption, widget: object, fields: *bilingual-text }
+              - label: キャプション
+                name: caption
+                widget: object
+                fields:
+                  - { label: 日本語, name: ja, widget: text, hint: 'プレーンテキストで最大300文字。' }
+                  - { label: English, name: en, widget: text, hint: 'プレーンテキストで最大300文字。' }
               - label: 代替テキスト
                 name: alt
                 widget: object
                 hint: '装飾画像の代替テキストは日英とも空欄にしてください。'
                 fields:
-                  - { label: 日本語の代替テキスト, name: ja, widget: string, default: '', required: false }
-                  - { label: 英語の代替テキスト, name: en, widget: string, default: '', required: false }
+                  - { label: 日本語の代替テキスト, name: ja, widget: string, default: '', required: false, lateed_requirement: 条件付き必須, hint: '情報を伝える画像では日英両方を入力。装飾画像は両方空欄。最大300文字。' }
+                  - { label: 英語の代替テキスト, name: en, widget: string, default: '', required: false, lateed_requirement: 条件付き必須, hint: '情報を伝える画像では日英両方を入力。装飾画像は両方空欄。最大300文字。' }
