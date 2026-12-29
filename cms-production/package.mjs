@@ -147,6 +147,9 @@ export async function stageCms(destination) {
     }
   }
   await copyFile(join(root, 'cms-prototype/device-validation/decap-LICENSE.txt'), join(outputVendor, 'decap-LICENSE.txt'));
+  for (const name of ['image-size', 'mp4box']) {
+    await copyFile(join(root, 'node_modules', name, 'LICENSE'), join(outputVendor, name + '-LICENSE.txt'));
+  }
 
   await copyFile(join(sources, 'oauth/.htaccess'), join(oauth, '.htaccess'));
   for (const file of ['auth.php', 'callback.php']) {
