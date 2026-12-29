@@ -227,8 +227,35 @@ test('packaged CMS completes the PHP GitHub App login without persisting a token
   expect(admin?.headers()['cross-origin-opener-policy']).toBe('same-origin-allow-popups');
   const login = page.getByRole('button', { name: loginName });
   await expect(login).toBeVisible();
+  await page.evaluate(() => {
+    const open = window.open.bind(window);
+    let authWindow: Window | null;
+    window.open = (...args) => {
+      authWindow = open(...args);
+      return authWindow;
+    };
+    window.addEventListener('message', event => {
+      if (event.data === 'authorizing:github') {
+        document.documentElement.dataset.handshakeOrigin = String(event.origin === location.origin);
+        document.documentElement.dataset.handshakeSource = String(event.source === authWindow);
+      }
+    });
+  });
+  const popupEvent = page.waitForEvent('popup');
   await login.click();
-  await expect(page.getByRole('link', { name: '作品（日英）', exact: true })).toBeVisible();
+  const popup = await popupEvent;
+  try {
+    await expect(page.getByRole('link', { name: '作品（日英）', exact: true })).toBeVisible();
+  } catch (error) {
+    const opener = await page.locator('html').evaluate(node => ({
+      origin: node.dataset.handshakeOrigin ?? 'not received',
+      source: node.dataset.handshakeSource ?? 'not received',
+    }));
+    const callback = await popup.evaluate(() => ['github', 'verification', 'opener', 'handshake', 'result'].map(
+      id => document.getElementById(id)?.textContent ?? 'unavailable',
+    )).catch(() => 'closed');
+    throw new Error(JSON.stringify({ opener, callback }), { cause: error });
+  }
   expect(github.apiCalls).toContain('/user');
   expect(github.authorizedUrl?.searchParams.get('code_challenge_method')).toBe('S256');
   expect(github.authorizedUrl?.searchParams.has('scope')).toBe(false);

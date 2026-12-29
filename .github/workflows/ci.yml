@@ -56,8 +56,25 @@ jobs:
       - run: npx playwright install --with-deps --only-shell chromium
       - run: npm test -- --reporter=dot,github
       - run: npx playwright test -c cms-production/playwright.config.ts --reporter=dot,github
+
+  verify-cms-webkit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      CMS_TEST_BROWSER: webkit
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            cms-prototype/package-lock.json
+      - run: npm ci
+      - run: npm ci --prefix cms-prototype
       - run: npx playwright install --with-deps webkit
       - name: Verify CMS OAuth in WebKit
-        env:
-          CMS_TEST_BROWSER: webkit
         run: npx playwright test -c cms-production/playwright.config.ts --grep 'login|callback|authorization' --reporter=dot,github
