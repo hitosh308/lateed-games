@@ -1,11 +1,12 @@
 import { execFile } from 'node:child_process';
-import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import sharp from 'sharp';
 import type { Language } from '../../src/i18n/index.ts';
 import type { PostData } from '../../src/lib/content/schema.ts';
-import { linkFixturePackages } from '../fixtures/isolated-modules.ts';
+import { copyMediaFixtureProject, fixtureMarkdown, writeFixtureFiles } from '../fixtures/isolated-media.ts';
+import { gamePair } from '../fixtures/foundation.ts';
 
 const exec = promisify(execFile);
 const root = process.cwd();
@@ -105,17 +106,9 @@ async function writeArticles(dir: string) {
 }
 
 export async function buildNewsFixture(dir: string, populated: boolean) {
-  await Promise.all([
-    ...['src', 'public', 'package.json', 'astro.config.mjs', 'tsconfig.json'].map((path) =>
-      cp(join(root, path), join(dir, path), { recursive: true })),
-    linkFixturePackages(root, dir),
-  ]);
-
-  await Promise.all([
-    rm(join(dir, 'src/content/posts'), { force: true, recursive: true }),
-    // Production legal records must not leak into the historical news fixture.
-    rm(join(dir, 'src/content/legal'), { force: true, recursive: true }),
-  ]);
+  await copyMediaFixtureProject(root, dir);
+  await writeFixtureFiles(dir, Object.fromEntries(gamePair('the-last-world')
+    .map((game) => ['src/content/' + game.path, fixtureMarkdown(game)])));
   if (populated) await writeArticles(dir);
 
   await exec(process.execPath, [join(root, 'node_modules/astro/bin/astro.mjs'), 'build'], {

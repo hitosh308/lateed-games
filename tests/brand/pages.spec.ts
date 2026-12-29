@@ -2,6 +2,9 @@ import { expect, test } from '@playwright/test';
 import { brandLabels } from '../../src/components/brand/labels.ts';
 import { languages, messages } from '../../src/i18n/index.ts';
 
+import { sourceGames, sourceMedia, sourceSettings } from '../fixtures/site-source.ts';
+import { trailerRegistrations } from '../../src/components/game/trailer-registrations.ts';
+
 for (const lang of languages) {
   const ui = messages[lang];
   const labels = brandLabels[lang];
@@ -62,14 +65,35 @@ for (const lang of languages) {
         }
       }
 
-      const featuredArt = brand.locator('img[src="/media/the-last-world/black-ship.jpg"]');
-      await expect(featuredArt).toHaveJSProperty('naturalWidth', 1672);
+      const games = sourceGames(lang);
+      const featured = games.find(({ slug }) => slug === sourceSettings.featuredGameSlug) ?? games[0];
+      const cards = brand.locator(isHome ? '.brand-game-featured' : '.brand-gallery article');
+      const expected = isHome ? featured ? [featured] : [] : games;
+      await expect(cards).toHaveCount(expected.length);
+      for (const [index, { slug, game }] of expected.entries()) {
+        const card = cards.nth(index);
+        await expect(card.getByRole('heading', { name: game.title, exact: true })).toBeVisible();
+        await expect(card.locator(`a[href="/${lang}/games/${slug}/"]`).first()).toBeVisible();
+        const image = sourceMedia(game.heroAsset);
+        const artwork = card.locator('.brand-game-media img').first();
+        if (image) {
+          await expect(artwork).toHaveAttribute('src', image.path);
+          await expect(artwork).toHaveJSProperty('naturalWidth', image.width);
+        } else {
+          await expect(card.locator('.brand-game-media').getByText(ui.imagePending)).toBeVisible();
+        }
+      }
+      const registration = Object.entries(trailerRegistrations).find(([slug]) => slug === featured?.slug)?.[1];
+      const trailer = isHome ? registration : undefined;
       const players = brand.locator('[data-trailer-player]');
-      await expect(players).toHaveCount(isHome ? 1 : 0);
-      if (isHome) {
-        await expect(players.locator('video')).toHaveAttribute('data-src', '/trailers/the-last-world/trailer.mp4');
+      await expect(players).toHaveCount(trailer ? 1 : 0);
+      if (trailer) {
+        await expect(players.locator('video')).toHaveAttribute('data-src', trailer.src);
         await expect(players.locator('track[default]')).toHaveCount(lang === 'en' ? 1 : 0);
         if (lang === 'en') await expect(players.locator('track[default]')).toHaveAttribute('srclang', 'en');
+      }
+      if (isHome) {
+        await expect(brand.locator('.brand-introduction')).toContainText(sourceSettings.brandIntro[lang]);
         await expect(brand.getByRole('link', { name: ui.allGames })).toHaveAttribute('href', `/${lang}/games/`);
         await expect(brand.getByRole('link', { name: labels.allNews })).toHaveAttribute('href', `/${lang}/news/`);
         await brand.getByRole('link', { name: labels.viewSupport }).click();

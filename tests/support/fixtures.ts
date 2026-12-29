@@ -1,9 +1,10 @@
 import { execFile } from 'node:child_process';
-import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type { FaqItem } from '../../src/lib/content/schema.ts';
-import { linkFixturePackages } from '../fixtures/isolated-modules.ts';
+import { copyMediaFixtureProject, fixtureMarkdown, writeFixtureFiles } from '../fixtures/isolated-media.ts';
+import { fixtureInput, gamePair } from '../fixtures/foundation.ts';
 
 const exec = promisify(execFile);
 const root = process.cwd();
@@ -52,23 +53,17 @@ async function writePrivacy(dir: string, lang: 'ja' | 'en', publication: 'ready'
 }
 
 export async function buildSupportFixture(dir: string, populated: boolean) {
-  await Promise.all([
-    ...['src', 'public', 'package.json', 'astro.config.mjs', 'tsconfig.json'].map((path) =>
-      cp(join(root, path), join(dir, path), { recursive: true })),
-    linkFixturePackages(root, dir),
-  ]);
-
-  const settingsPath = join(dir, 'src/content/settings/site.json');
-  const settings = JSON.parse(await readFile(settingsPath, 'utf8'));
+  await copyMediaFixtureProject(root, dir);
+  await writeFixtureFiles(dir, Object.fromEntries(gamePair('the-last-world')
+    .map((game) => ['src/content/' + game.path, fixtureMarkdown(game)])));
+  const settings = fixtureInput().settings;
   settings.contact = populated
     ? { state: 'available', email: 'support+fixture@example.test', webApprovalRef: 'fixture' }
     : { state: 'preparing' };
-
-  await Promise.all([
-    writeFile(settingsPath, JSON.stringify(settings)),
-    writeFile(join(dir, 'src/content/support/faq.json'), JSON.stringify({ schemaVersion: 1, items: populated ? faq : [] })),
-    rm(join(dir, 'src/content/legal'), { force: true, recursive: true }),
-  ]);
+  await writeFixtureFiles(dir, {
+    'src/content/settings/site.json': JSON.stringify(settings),
+    'src/content/support/faq.json': JSON.stringify({ schemaVersion: 1, items: populated ? faq : [] }),
+  });
   if (populated) {
     await Promise.all([writePrivacy(dir, 'ja', 'ready'), writePrivacy(dir, 'en', 'ready')]);
   } else {

@@ -1,9 +1,10 @@
 import { execFile } from 'node:child_process';
-import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { linkFixturePackages } from '../../tests/fixtures/isolated-modules.ts';
+import { copyMediaFixtureProject, writeFixtureFiles } from '../../tests/fixtures/isolated-media.ts';
+import { cmsContent, cmsMedia } from './content-fixture.ts';
 import type { mockGitHub } from './github-api.ts';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -12,11 +13,8 @@ const exec = promisify(execFile);
 
 export async function isolatedPreview(directory: string) {
   await mkdir(directory, { recursive: true });
-  await Promise.all([
-    ...['src', 'public', 'package.json', 'astro.config.mjs', 'tsconfig.json'].map(path =>
-      cp(join(root, path), join(directory, path), { recursive: true })),
-    linkFixturePackages(root, directory),
-  ]);
+  await copyMediaFixtureProject(root, directory);
+  await writeFixtureFiles(directory, { ...cmsContent, ...await cmsMedia() });
 
   return {
     async apply(github: Awaited<ReturnType<typeof mockGitHub>>, ...revisions: string[]) {

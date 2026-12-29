@@ -1,6 +1,5 @@
-import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { cmsContent } from './content-fixture.ts';
 
 export const repository = '/repos/hitosh308/lateed-games';
 export const rawPrefix = '/hitosh308/lateed-games/refs/heads/main/';
@@ -19,10 +18,6 @@ type Pull = {
 };
 
 export async function mockGitHub() {
-  // Include root blobs because Decap asks for main: when no media folder is configured.
-  const paths = execFileSync('git', ['ls-files', '-z'], { cwd: new URL('../../', import.meta.url), encoding: 'utf8' })
-    .split('\0').filter(path => path && (!path.includes('/') || path.startsWith('src/content/')));
-
   const blobs = new Map<string, string>();
   function blob(content: string) {
     const sha = createHash('sha1').update(content).digest('hex');
@@ -30,9 +25,8 @@ export async function mockGitHub() {
     return sha;
   }
   const main: File[] = [];
-  for (const path of paths) {
-    const content = await readFile(new URL('../../' + path, import.meta.url));
-    main.push({ path, type: 'blob', sha: blob(content.toString('base64')) });
+  for (const [path, content] of Object.entries({ 'README.md': 'Mock repository', ...cmsContent })) {
+    main.push({ path, type: 'blob', sha: blob(Buffer.from(content).toString('base64')) });
   }
 
   const branches = new Map<string, string>([['main', base]]);
