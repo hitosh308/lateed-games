@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
@@ -8,7 +8,7 @@ import sharp from 'sharp';
 import { brandLabels } from '../../src/components/brand/labels.ts';
 import { languages, messages, type Language } from '../../src/i18n/index.ts';
 import { fixtureInput, gamePair, postFile } from '../fixtures/foundation.ts';
-import { copyMediaFixtureProject } from '../fixtures/isolated-media.ts';
+import { copyMediaFixtureProject, registerLegacyFixtureTrailers } from '../fixtures/isolated-media.ts';
 
 const exec = promisify(execFile);
 const root = process.cwd();
@@ -81,8 +81,7 @@ async function registerFixtureTrailers(project: string) {
       captions: { ja: path + 'ja.vtt', en: path + 'en.vtt' },
     }];
   }));
-  await writeFile(join(project, 'src/components/game/trailer-registrations.ts'),
-    `export const trailerRegistrations = ${JSON.stringify(registrations)};\n`);
+  await registerLegacyFixtureTrailers(project, registrations, await readFile(join(root, 'tests/brand/fixtures/trailer.webm')));
 }
 
 async function capture(page: Page, name: string, fullPage = true) {

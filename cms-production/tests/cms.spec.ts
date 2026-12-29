@@ -1,4 +1,5 @@
 import { chromium, expect, test as base, webkit, type Page } from '@playwright/test';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { execFileSync, spawn } from 'node:child_process';
 import { chmod, copyFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
@@ -11,8 +12,9 @@ import { stageCms } from '../package.mjs';
 import { mockGitHub, rawPrefix, repository } from './github-api.ts';
 import { isolatedPreview } from './preview.ts';
 import { parseFrontmatter } from 'astro/markdown';
-import { faqSchema, gameSchema, gameShared, legalSchema, mediaSchema, postSchema, postShared, settingsSchema } from '../../src/lib/content/schema.ts';
+import { faqSchema, gameSchema, gameShared, legalSchema, mediaSchema, postSchema, postShared, settingsSchema, trailerCatalogSchema } from '../../src/lib/content/schema.ts';
 
+import { fixtureImage, fixtureImageBytes } from '../../tests/fixtures/isolated-media.ts';
 import { cmsMedia } from './content-fixture.ts';
 
 const origin = 'https://lateed-games.com';
@@ -1146,4 +1148,205 @@ test('rejects a slug held by an English-only article even when the listing is st
   expect(github.writes).toEqual([]);
   expect(github.pulls).toHaveLength(0);
   expect(github.raw(path)).toBe(original);
+});
+
+async function mediaDialog(page: Page, mobile = false) {
+  if (mobile) await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page);
+  await page.getByRole('button', { name: '素材・トレーラー登録' }).click();
+  const dialog = page.getByRole('dialog', { name: '素材・トレーラー登録' });
+  await expect(dialog.getByText('ファイルを選択してください。', { exact: false })).toBeVisible();
+  return dialog;
+}
+
+async function mediaApproval(dialog: Awaited<ReturnType<typeof mediaDialog>>) {
+  for (const [label, value] of [
+    ['権利台帳番号', 'FIXTURE-LICENSE'], ['GitHub 公開承認番号', 'FIXTURE-GH'], ['公式サイト掲載承認番号', 'FIXTURE-WEB'],
+  ]) await dialog.getByLabel(label).fill(value);
+  await dialog.getByRole('checkbox', { name: /公開 GitHub/ }).check();
+  await dialog.getByRole('checkbox', { name: /公式サイト/ }).check();
+}
+
+test('WEB-017 validates images before sending and creates one approved image PR', async ({ cms: { page, github }, preview }) => {
+  const dialog = await mediaDialog(page);
+  const image = dialog.getByLabel('画像ファイル');
+  const check = dialog.getByRole('button', { name: 'ファイルを確認' });
+  const submit = dialog.getByRole('button', { name: '登録 PR を作成' });
+  const bytes = await fixtureImageBytes({ ...fixtureImage('approved-fixture', 'concept'), width: 301 });
+  await image.setInputFiles({ name: 'invalid.png', mimeType: 'image/png', buffer: Buffer.from('bogus') });
+  await check.click();
+  await expect(dialog.getByRole('status')).not.toHaveText(/検査が完了|検査しています/);
+  await expect(submit).toBeDisabled();
+  await image.setInputFiles({ name: 'too-large.png', mimeType: 'image/png', buffer: Buffer.alloc(8 * 1024 * 1024 + 1) });
+  await check.click();
+  await expect(dialog.getByRole('status')).toContainText('ファイル容量が範囲外');
+  await image.setInputFiles({ name: 'image.png', mimeType: 'image/png', buffer: bytes });
+  await dialog.getByLabel('素材 ID', { exact: true }).fill('../bad');
+  await dialog.getByLabel('日本語キャプション').fill('登録テストの画像');
+  await dialog.getByLabel('英語キャプション').fill('Registration fixture');
+  await dialog.getByLabel('日本語 alt').fill('青い長方形');
+  await dialog.getByLabel('英語 alt').fill('Blue rectangle');
+  await check.click();
+  await expect(dialog.getByRole('img')).toBeVisible();
+  await expect(dialog.getByText(/png · 301 × 180.*SHA-256/)).toBeVisible();
+  await submit.click();
+  expect(github.writes).toEqual([]);
+  await mediaApproval(dialog);
+  await submit.click();
+  await expect(dialog.getByRole('status')).toContainText('素材 ID は英小文字');
+  await dialog.getByLabel('素材 ID', { exact: true }).fill('approved-fixture');
+  await mediaApproval(dialog);
+  await capture(page, 'web017-image-desktop');
+  await submit.click();
+  await expect(dialog.getByRole('link', { name: '登録 PR を開く' })).toBeVisible();
+  const pull = github.pulls[0]!;
+  const path = 'public/media/cms/approved-fixture.png';
+  expect(github.files(pull.head.sha)).toEqual([path, 'src/content/media/registry.json']);
+  expect(github.rawBytes(path, pull.head.sha)).toEqual(bytes);
+  const { items } = mediaSchema.parse(JSON.parse(github.raw('src/content/media/registry.json', pull.head.sha)!));
+  expect(items.at(-1)).toMatchObject({
+    id: 'approved-fixture', licenseRecordId: 'FIXTURE-LICENSE', githubApprovalRef: 'FIXTURE-GH', webApprovalRef: 'FIXTURE-WEB',
+    inspection: { approvedBy: 'hitosh308', format: 'png', size: bytes.length },
+  });
+  await preview.apply(github, pull.head.sha);
+  github.mergeFixturePull(pull);
+  await signIn(page);
+  await page.getByRole('link', { name: /テスト作品/ }).click();
+  for (const field of ['メイン画像', 'ギャラリー', 'OGP 画像']) {
+    await page.getByRole('combobox', { name: new RegExp(field) }).first().fill('approved-fixture');
+    await page.getByRole('option', { name: /approved-fixture/ }).click();
+  }
+  const gamePull = await save(page, github, 'games', 'fixture-existing-game');
+  await preview.apply(github, gamePull.head.sha);
+  await preview.build();
+  expect(await preview.page('ja/games/fixture-existing-game')).toContain('/media/cms/approved-fixture.png');
+});
+
+test('WEB-017 rejects a concurrent main update and aborts before creating a ref', async ({ cms: { page, github } }) => {
+  const dialog = await mediaDialog(page);
+  const bytes = await fixtureImageBytes({ ...fixtureImage('competing-fixture', 'concept'), width: 301 });
+  await dialog.getByLabel('画像ファイル').setInputFiles({ name: 'image.png', mimeType: 'image/png', buffer: bytes });
+  await dialog.getByLabel('素材 ID', { exact: true }).fill('competing-fixture');
+  await dialog.getByLabel('日本語キャプション').fill('画像');
+  await dialog.getByLabel('英語キャプション').fill('Fixture');
+  await dialog.getByRole('button', { name: 'ファイルを確認' }).click();
+  await expect(dialog.getByRole('status')).toContainText('検査が完了');
+  await mediaApproval(dialog);
+
+  let abortRequest: () => Promise<void> = async () => {};
+  const sent = new Promise<void>(resolve => {
+    void page.route('https://api.github.com' + repository + '/git/blobs', route => {
+      if (route.request().method() !== 'POST') return route.continue();
+      abortRequest = async () => { await route.abort().catch(() => {}); };
+      resolve();
+    });
+  });
+  await dialog.getByRole('button', { name: '登録 PR を作成' }).click();
+  await sent;
+  await dialog.getByRole('button', { name: '送信を中断' }).click();
+  await abortRequest();
+  await expect(dialog.getByRole('status')).toContainText('送信を中断');
+  await page.unroute('https://api.github.com' + repository + '/git/blobs');
+  expect(github.pulls).toEqual([]);
+  expect(github.writes).toEqual([]);
+
+  github.updateMainOnNextRead();
+  await dialog.getByRole('button', { name: '登録 PR を作成' }).click();
+  await expect(dialog.getByRole('status')).toContainText('編集中に main が更新されました');
+  expect(github.pulls).toEqual([]);
+  expect(github.writes).toEqual([]);
+});
+
+test('WEB-017 registers a current-size trailer and both subtitles in a single mobile PR', async ({
+  cms: { page, github }, preview,
+}, testInfo) => {
+  // Generate original silent fixture footage. Padding exercises the real JSON request size.
+  const samplePath = testInfo.outputPath('fixture.mp4');
+  execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=navy:s=320x180:r=24',
+    '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo', '-t', '3', '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
+    '-c:a', 'aac', '-movflags', '+faststart', samplePath]);
+  const sample = await readFile(samplePath);
+  const bytes = Buffer.alloc(16_572_414);
+  sample.copy(bytes);
+  bytes.writeUInt32BE(bytes.length - sample.length, sample.length);
+  bytes.write('free', sample.length + 4);
+
+  const registered = mediaSchema.parse(JSON.parse(github.raw('src/content/media/registry.json')!));
+  const concept = registered.items.find(item => item.id === 'fixture-concept')!;
+  concept.kind = 'videoPoster';
+  github.replaceMain('src/content/media/registry.json', JSON.stringify(registered));
+  const slug = 'fixture-existing-game';
+  const old = {
+    src: `/trailers/${slug}/old.mp4`,
+    posterAsset: 'fixture-concept', webApprovalRef: 'FIXTURE-OLD', durationSeconds: 3,
+    captions: { ja: `/trailers/${slug}/ja.vtt`, en: `/trailers/${slug}/en.vtt` },
+  };
+  const oldFiles = {
+    ['public' + old.src]: sample,
+    ['public' + old.captions.ja]: Buffer.from('WEBVTT\n\n00:00:00.000 --> 00:00:02.000\n旧版\n'),
+    ['public' + old.captions.en]: Buffer.from('WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nPrevious version\n'),
+  };
+  const oldCatalog = JSON.stringify({ [slug]: old });
+  github.replaceMain('src/content/media/trailers.json', oldCatalog);
+  for (const [path, bytes] of Object.entries(oldFiles)) github.seedMain(path, bytes);
+  await preview.seed({
+    ...oldFiles,
+    'src/content/media/registry.json': JSON.stringify(registered),
+    'src/content/media/trailers.json': oldCatalog,
+    'src/content/media/web-009a-imp02-approval.json': JSON.stringify({
+      approvalRef: old.webApprovalRef,
+      files: Object.entries(oldFiles).map(([path, bytes]) => ({
+        path, size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex'),
+        githubApproved: true, webApproved: true,
+      })),
+    }),
+  });
+
+  const dialog = await mediaDialog(page, true);
+  await dialog.getByLabel('登録内容').selectOption('trailer');
+  await dialog.getByLabel('対象作品').selectOption('fixture-existing-game');
+  await dialog.getByLabel('サムネイル素材').selectOption('fixture-concept');
+  await dialog.getByLabel('日本語の説明').fill('確認用の動画');
+  await dialog.getByLabel('英語の説明').fill('Silent fixture footage');
+  await dialog.getByLabel('焼き込み字幕言語').selectOption('ja');
+  await dialog.getByLabel('MP4 ファイル').setInputFiles({ name: 'fixture.mp4', mimeType: 'video/mp4', buffer: bytes });
+  const track = (body: string, end = '00:00:02.000') => Buffer.from(`WEBVTT\n\n00:00:00.000 --> ${end}\n${body}\n`);
+  const upload = (name: string, buffer: Buffer) =>
+    dialog.getByLabel(name).setInputFiles({ name: 'track.vtt', mimeType: 'text/vtt', buffer });
+  await upload('日本語 VTT', track('動作確認'));
+  await upload('英語 VTT', track('Fixture caption', '00:00:08.000'));
+  const check = dialog.getByRole('button', { name: 'ファイルを確認' });
+  await check.click();
+  await expect(dialog.getByRole('status')).toContainText('動画の範囲内');
+  expect(github.writes).toEqual([]);
+  await upload('英語 VTT', track('Fixture caption'));
+  await check.click();
+  await expect(dialog.getByRole('status')).toContainText('検査が完了', { timeout: 15_000 });
+  await expect(dialog.locator('video')).toHaveAttribute('playsinline', '');
+  await expect(dialog.getByText(/16,572,414 バイト/)).toBeVisible();
+  await mediaApproval(dialog);
+  await capture(page, 'web017-trailer-mobile');
+  const start = Date.now();
+  await dialog.getByRole('button', { name: '登録 PR を作成' }).click();
+  await expect(dialog.getByRole('link', { name: '登録 PR を開く' })).toBeVisible({ timeout: 45_000 });
+  const revision = github.pulls[0]!.head.sha;
+  const path = 'src/content/media/trailers.json';
+  const catalog = trailerCatalogSchema.parse(JSON.parse(github.raw(path, revision)!));
+  const trailer = catalog['fixture-existing-game']!;
+  expect(github.files(revision)).toEqual([
+    ...[...Object.keys(oldFiles), ...[trailer.captions.en, trailer.captions.ja, trailer.src].map(path => 'public' + path)].sort(), path,
+  ]);
+  expect(github.rawBytes('public' + trailer.src, revision)).toEqual(bytes);
+  expect(trailer).toMatchObject({ durationSeconds: 3, posterAsset: 'fixture-concept', burnedInCaptionLanguage: 'ja' });
+  console.log(`WEB-017 mock PR: ${bytes.length} byte video, ${Math.ceil(bytes.length / 3) * 4} base64 bytes, ${Date.now() - start} ms`);
+  await preview.apply(github, revision);
+  await preview.build();
+  const ja = await preview.page('ja/games/fixture-existing-game');
+  const en = await preview.page('en/games/fixture-existing-game');
+  expect(ja).toContain(trailer.captions.ja);
+  expect(en).toContain(trailer.captions.en);
+  expect(ja).not.toContain(old.src);
+  await preview.restore(github, revision);
+  await preview.build();
+  expect(await preview.page('ja/games/fixture-existing-game')).toContain(old.src);
 });

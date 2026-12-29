@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -17,17 +17,30 @@ export async function isolatedPreview(directory: string) {
   await writeFixtureFiles(directory, { ...cmsContent, ...await cmsMedia() });
 
   return {
+    seed(files: Record<string, string | Buffer>) { return writeFixtureFiles(directory, files); },
     async apply(github: Awaited<ReturnType<typeof mockGitHub>>, ...revisions: string[]) {
       for (const revision of revisions) {
         const files = github.files(revision);
         if (!files?.length) throw new Error('Expected saved files from mock GitHub at ' + revision);
         for (const path of files) {
-          const raw = github.raw(path, revision);
-          if (raw === undefined) throw new Error('Missing saved blob at ' + path);
+          const raw = github.rawBytes(path, revision);
           const file = join(directory, path);
+          if (raw === undefined) {
+            await rm(file, { force: true });
+            continue;
+          }
           await mkdir(dirname(file), { recursive: true });
           await writeFile(file, raw);
         }
+      }
+    },
+    async restore(github: Awaited<ReturnType<typeof mockGitHub>>, revision: string) {
+      const files = github.files(revision);
+      if (!files?.length) throw new Error('Expected fixture paths to restore');
+      for (const path of files) {
+        const original = github.rawBytes(path);
+        if (original === undefined) await rm(join(directory, path), { force: true });
+        else await writeFixtureFiles(directory, { [path]: original });
       }
     },
     async build() {

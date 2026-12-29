@@ -1,13 +1,13 @@
 import { expect, test, type Browser, type Route } from '@playwright/test';
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import sharp from 'sharp';
 import { messages } from '../../src/i18n/index';
 import { gamePair } from '../fixtures/foundation';
-import { copyMediaFixtureProject } from '../fixtures/isolated-media';
+import { copyMediaFixtureProject, registerLegacyFixtureTrailers } from '../fixtures/isolated-media';
 
 const exec = promisify(execFile);
 const root = process.cwd();
@@ -291,13 +291,12 @@ async function buildFixture(temp: string) {
       githubApprovalRef: 'FIXTURE', webApprovalRef: 'FIXTURE',
     }],
   }));
-  await writeFile(join(temp, 'src/components/game/trailer-registrations.ts'),
-    `export const trailerRegistrations = ${JSON.stringify({
+  await registerLegacyFixtureTrailers(temp, {
       'the-last-world': {
         src: videoPath, posterAsset: 'fixture-poster', webApprovalRef: 'FIXTURE', durationSeconds: 3,
         captions: { ja: directory + 'ja.vtt', en: directory + 'en.vtt' }, description,
       },
-    })};\n`);
+    }, await readFile(join(root, 'tests/brand/fixtures/trailer.webm')));
   await writeFile(join(temp, 'src/pages/trailer-fixture.astro'), `---
 import TrailerPlayer from '../components/shared/TrailerPlayer.astro';
 import { getGameTrailer } from '../components/game/trailers';

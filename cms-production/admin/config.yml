@@ -257,7 +257,7 @@ collections:
             name: items
             widget: list
             summary: '{{fields.id}} · {{fields.caption.ja}}'
-            hint: 'キャプションと代替テキストを編集できます。素材登録は承認後に Git PR で行います。'
+            hint: 'キャプションと代替テキストを編集できます。新しい素材は素材・トレーラー登録から追加します。'
             default: []
             required: false
             allow_add: false
