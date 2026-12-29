@@ -76,12 +76,14 @@ const test = base.extend<{
           const result = await forward(php.port, url.pathname + url.search, {
             ...headers, 'x-fixture-https': 'on',
           }, request.method);
-          const body = holdHandshakeEcho && url.pathname === callbackPath
+          const body = url.pathname === callbackPath
             ? result.body.toString().replace(/(<script nonce="[^"]+">)/, `$1
                 window.addEventListener('message', event => {
+                  if (event.data !== 'authorizing:github') return;
+                  document.documentElement.dataset.echoOrigin = String(event.origin === location.origin);
+                  document.documentElement.dataset.echoSource = String(event.source === window.opener);
                   if (event.source !== window.opener || event.origin !== location.origin
-                    || event.data !== 'authorizing:github') return;
-                  if (document.documentElement.dataset.acceptEcho === 'true') return;
+                    || !${holdHandshakeEcho} || document.documentElement.dataset.acceptEcho === 'true') return;
                   event.stopImmediatePropagation();
                   document.documentElement.dataset.firstEchoDropped = 'true';
                 }, true);
@@ -251,9 +253,13 @@ test('packaged CMS completes the PHP GitHub App login without persisting a token
       origin: node.dataset.handshakeOrigin ?? 'not received',
       source: node.dataset.handshakeSource ?? 'not received',
     }));
-    const callback = await popup.evaluate(() => ['github', 'verification', 'opener', 'handshake', 'result'].map(
-      id => document.getElementById(id)?.textContent ?? 'unavailable',
-    )).catch(() => 'closed');
+    const callback = await popup.evaluate(() => ({
+      codes: ['github', 'verification', 'opener', 'handshake', 'result'].map(
+        id => document.getElementById(id)?.textContent ?? 'unavailable',
+      ),
+      origin: document.documentElement.dataset.echoOrigin ?? 'not received',
+      source: document.documentElement.dataset.echoSource ?? 'not received',
+    })).catch(() => 'closed');
     throw new Error(JSON.stringify({ opener, callback }), { cause: error });
   }
   expect(github.apiCalls).toContain('/user');
