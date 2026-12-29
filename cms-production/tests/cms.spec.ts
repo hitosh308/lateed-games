@@ -1,9 +1,10 @@
-import { chromium, expect, test as base, type Page } from '@playwright/test';
+import { chromium, expect, test as base, webkit, type Page } from '@playwright/test';
 import { once } from 'node:events';
 import { execFileSync, spawn } from 'node:child_process';
 import { chmod, copyFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
-import { request as httpRequest } from 'node:http';
+import { createServer as createHttpServer, request as httpRequest } from 'node:http';
 import { createServer } from 'node:https';
+import { connect } from 'node:net';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stageCms } from '../package.mjs';
@@ -49,14 +50,16 @@ const test = base.extend<{
   php: { port: number; credentials: string };
   cms: MockBrowser;
   denyGitHub: boolean;
+  holdHandshakeEcho: boolean;
   preview: Awaited<ReturnType<typeof isolatedPreview>>;
 }>({
   denyGitHub: [false, { option: true }],
+  holdHandshakeEcho: [false, { option: true }],
   preview: async ({}, use, testInfo) => {
     testInfo.setTimeout(90_000);
     await use(await isolatedPreview(testInfo.outputPath('preview')));
   },
-  cms: async ({ php, denyGitHub }, use, testInfo) => {
+  cms: async ({ php, denyGitHub, holdHandshakeEcho }, use, testInfo) => {
     const key = testInfo.outputPath('localhost.key');
     const cert = testInfo.outputPath('localhost.crt');
     execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
@@ -73,7 +76,21 @@ const test = base.extend<{
           const result = await forward(php.port, url.pathname + url.search, {
             ...headers, 'x-fixture-https': 'on',
           }, request.method);
-          response.writeHead(result.status, result.headers).end(result.body);
+          const body = url.pathname === callbackPath
+            ? result.body.toString().replace(/(<script nonce="[^"]+">)/, `$1
+                window.addEventListener('message', event => {
+                  if (event.data !== 'authorizing:github') return;
+                  document.documentElement.dataset.echoOrigin = String(event.origin === location.origin);
+                  document.documentElement.dataset.echoSource = event.source === window.opener ? 'opener'
+                    : event.source === window ? 'self' : event.source === null ? 'null' : 'other';
+                  if (event.source !== window.opener || event.origin !== location.origin
+                    || !${holdHandshakeEcho} || document.documentElement.dataset.acceptEcho === 'true') return;
+                  event.stopImmediatePropagation();
+                  document.documentElement.dataset.firstEchoDropped = 'true';
+                }, true);
+              `)
+            : result.body;
+          response.writeHead(result.status, result.headers).end(body);
         } else if (host === 'github.com' && url.pathname === '/login/oauth/authorize') {
           github.authorizedUrl = url;
           const callback = new URL(callbackPath, origin);
@@ -125,12 +142,34 @@ const test = base.extend<{
     });
     await once(server.listen(0, '127.0.0.1'), 'listening');
     const address = server.address() as { port: number };
-    const hosts = ['lateed-games.com', 'github.com', 'api.github.com', 'raw.githubusercontent.com']
-      .map(host => 'MAP ' + host + ' 127.0.0.1:' + address.port);
+    const hosts = ['lateed-games.com', 'github.com', 'api.github.com', 'raw.githubusercontent.com'];
+    const proxy = createHttpServer((_request, response) => response.writeHead(403).end());
     try {
-      const browser = await chromium.launch({
+      // WebKit has no Chromium host-resolver flag. Tunnel its fixture domains to
+      // the same HTTPS server without changing the browser's URL or origin.
+      const launchWebKit = process.env.CMS_TEST_BROWSER === 'webkit';
+      if (launchWebKit) {
+        proxy.on('connect', (request, client, head) => {
+          if (!hosts.some(host => request.url === host + ':443')) return client.destroy();
+          const upstream = connect(address.port, '127.0.0.1', () => {
+            client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+            if (head.length) upstream.write(head);
+            upstream.pipe(client).pipe(upstream);
+          });
+          upstream.on('error', () => client.destroy());
+          upstream.on('close', () => client.destroy());
+          client.on('error', () => upstream.destroy());
+          client.on('close', () => upstream.destroy());
+        });
+        await once(proxy.listen(0, '127.0.0.1'), 'listening');
+      }
+      const browser = launchWebKit ? await webkit.launch({
+        proxy: { server: 'http://127.0.0.1:' + (proxy.address() as { port: number }).port },
+      }) : await chromium.launch({
         executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
-        args: ['--no-proxy-server', '--host-resolver-rules=' + [...hosts, 'MAP * ~NOTFOUND'].join(',')],
+        args: ['--no-proxy-server', '--host-resolver-rules=' + [
+          ...hosts.map(host => 'MAP ' + host + ' 127.0.0.1:' + address.port), 'MAP * ~NOTFOUND',
+        ].join(',')],
       });
       try {
         const context = await browser.newContext({ ignoreHTTPSErrors: true });
@@ -139,6 +178,11 @@ const test = base.extend<{
         await browser.close();
       }
     } finally {
+      if (proxy.listening) {
+        const proxyClosed = once(proxy, 'close');
+        proxy.close();
+        await proxyClosed;
+      }
       const closed = once(server, 'close');
       server.close();
       await closed;
@@ -186,8 +230,39 @@ test('packaged CMS completes the PHP GitHub App login without persisting a token
   expect(admin?.headers()['cross-origin-opener-policy']).toBe('same-origin-allow-popups');
   const login = page.getByRole('button', { name: loginName });
   await expect(login).toBeVisible();
+  await page.evaluate(() => {
+    const open = window.open.bind(window);
+    let authWindow: Window | null;
+    window.open = (...args) => {
+      authWindow = open(...args);
+      return authWindow;
+    };
+    window.addEventListener('message', event => {
+      if (event.data === 'authorizing:github') {
+        document.documentElement.dataset.handshakeOrigin = String(event.origin === location.origin);
+        document.documentElement.dataset.handshakeSource = String(event.source === authWindow);
+      }
+    });
+  });
+  const popupEvent = page.waitForEvent('popup');
   await login.click();
-  await expect(page.getByRole('link', { name: '作品（日英）', exact: true })).toBeVisible();
+  const popup = await popupEvent;
+  try {
+    await expect(page.getByRole('link', { name: '作品（日英）', exact: true })).toBeVisible();
+  } catch (error) {
+    const opener = await page.locator('html').evaluate(node => ({
+      origin: node.dataset.handshakeOrigin ?? 'not received',
+      source: node.dataset.handshakeSource ?? 'not received',
+    }));
+    const callback = await popup.evaluate(() => ({
+      codes: ['github', 'verification', 'opener', 'handshake', 'result'].map(
+        id => document.getElementById(id)?.textContent ?? 'unavailable',
+      ),
+      origin: document.documentElement.dataset.echoOrigin ?? 'not received',
+      source: document.documentElement.dataset.echoSource ?? 'not received',
+    })).catch(() => 'closed');
+    throw new Error(JSON.stringify({ opener, callback }), { cause: error });
+  }
   expect(github.apiCalls).toContain('/user');
   expect(github.authorizedUrl?.searchParams.get('code_challenge_method')).toBe('S256');
   expect(github.authorizedUrl?.searchParams.has('scope')).toBe(false);
@@ -196,6 +271,80 @@ test('packaged CMS completes the PHP GitHub App login without persisting a token
   await page.reload();
   await expect(login).toBeVisible();
 });
+
+test.describe('lost handshake echo', () => {
+  test.use({ holdHandshakeEcho: true });
+
+  test('packaged CMS completes login when the first handshake echo is lost', async ({ cms: { page, github } }) => {
+    const start = new Date('2026-01-01T00:00:00Z');
+    await page.clock.install({ time: start });
+    await page.clock.pauseAt(new Date(start.getTime() + 1_000));
+    await page.goto(origin + '/admin/');
+    const popupEvent = page.waitForEvent('popup');
+    await page.getByRole('button', { name: loginName }).click();
+    const popup = await popupEvent;
+    await expect(popup.locator('html')).toHaveAttribute('data-first-echo-dropped', 'true');
+    await expect(popup.locator('#result')).toHaveText('RESULT_NOT_SENT');
+    await page.evaluate(() => {
+      window.dispatchEvent(new MessageEvent('message', {
+        origin: location.origin, source: window, data: 'authorization:github:success:{"token":"wrong-source"}',
+      }));
+    });
+    await expect(page.getByRole('button', { name: loginName })).toBeVisible();
+    expect(github.apiCalls).toEqual([]);
+    await popup.evaluate(() => { document.documentElement.dataset.acceptEcho = 'true'; });
+    await page.clock.resume();
+    await expect(page.getByRole('link', { name: '作品（日英）', exact: true })).toBeVisible();
+    expect(github.apiCalls.filter(path => path === '/user')).toHaveLength(1);
+  });
+});
+
+for (const restoreEvent of ['visibilitychange', 'focus', 'pageshow'] as const) {
+  test(`the callback retries on ${restoreEvent} and ignores duplicate echoes`, async ({ cms: { page } }) => {
+    const start = new Date('2026-01-01T00:00:00Z');
+    await page.clock.install({ time: start });
+    await page.clock.pauseAt(new Date(start.getTime() + 1_000));
+    await page.goto(origin + '/admin/');
+    const popupEvent = page.waitForEvent('popup');
+    await page.evaluate(path => {
+      const popup = window.open(path, '_blank');
+      let requests = 0;
+      let results = 0;
+      window.addEventListener('message', event => {
+        if (event.origin !== location.origin || event.source !== popup) return;
+        if (event.data === 'authorizing:github') {
+          document.documentElement.dataset.requests = String(++requests);
+          if (requests < 2) return;
+          popup?.postMessage(event.data, location.origin);
+          popup?.postMessage(event.data, location.origin);
+        }
+        if (typeof event.data === 'string' && event.data.startsWith('authorization:github:success:')) {
+          document.documentElement.dataset.results = String(++results);
+        }
+        if (event.data === 'fixture:drain') document.documentElement.dataset.drained = 'true';
+      });
+    }, startPath);
+    const popup = await popupEvent;
+    await expect(page.locator('html')).toHaveAttribute('data-requests', '1');
+    await expect(popup.locator('#result')).toHaveText('RESULT_NOT_SENT');
+
+    await popup.evaluate(event => {
+      if (event === 'visibilitychange') {
+        Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+        document.dispatchEvent(new Event(event));
+      } else if (event === 'pageshow') {
+        window.dispatchEvent(new PageTransitionEvent(event, { persisted: true }));
+      } else {
+        window.dispatchEvent(new Event(event));
+      }
+    }, restoreEvent);
+    await expect(popup.locator('#result')).toHaveText('RESULT_DISPATCHED');
+    await popup.evaluate(() => window.opener.postMessage('fixture:drain', location.origin));
+    await expect(page.locator('html')).toHaveAttribute('data-drained', 'true');
+    await expect(page.locator('html')).toHaveAttribute('data-requests', '2');
+    await expect(page.locator('html')).toHaveAttribute('data-results', '1');
+  });
+}
 
 test.describe('denied authorization', () => {
   test.use({ denyGitHub: true });
@@ -262,10 +411,33 @@ test('the callback reports a handshake timeout without sending a result', async 
   const popup = await popupEvent;
   await expect(popup.locator('#opener')).toHaveText('OPENER_PRESENT');
   await expect(popup.locator('#handshake')).toHaveText('HANDSHAKE_WAITING');
-  await page.clock.fastForward(15_000);
+  await page.clock.fastForward(61_000);
+  await expect(popup.locator('#handshake')).toHaveText('HANDSHAKE_TIMEOUT');
+  await expect(popup.locator('#result')).toHaveText('RESULT_NOT_SENT');
+  await expect(popup.locator('#guidance')).toContainText('GitHub ログインをやり直してください');
+
+  await popup.evaluate(() => {
+    window.dispatchEvent(new Event('focus'));
+    window.dispatchEvent(new MessageEvent('message', {
+      origin: location.origin, source: window.opener, data: 'authorizing:github',
+    }));
+  });
   await expect(popup.locator('#handshake')).toHaveText('HANDSHAKE_TIMEOUT');
   await expect(popup.locator('#result')).toHaveText('RESULT_NOT_SENT');
   expect(github.apiCalls).toEqual([]);
+});
+
+test('the callback stops retrying when the opener closes', async ({ cms: { page } }) => {
+  await page.goto(origin + '/admin/');
+  const popupEvent = page.waitForEvent('popup');
+  await page.evaluate(path => { window.open(path, '_blank'); }, startPath);
+  const popup = await popupEvent;
+  await expect(popup.locator('#handshake')).toHaveText('HANDSHAKE_WAITING');
+  await page.close();
+  await expect(popup.locator('#opener')).toHaveText('OPENER_CLOSED');
+  await expect(popup.locator('#handshake')).toHaveText('HANDSHAKE_OPENER_LOST');
+  await expect(popup.locator('#result')).toHaveText('RESULT_NOT_SENT');
+  await expect(popup.locator('#guidance')).toContainText('GitHub ログインをやり直してください');
 });
 
 test('the callback shows a missing opener even when authorization succeeds', async ({ cms: { page, github } }) => {
@@ -276,6 +448,7 @@ test('the callback shows a missing opener even when authorization succeeds', asy
   await expect(popup.locator('#opener')).toHaveText('OPENER_MISSING');
   await expect(popup.locator('#handshake')).toHaveText('HANDSHAKE_NOT_STARTED');
   await expect(popup.locator('#result')).toHaveText('RESULT_NOT_SENT');
+  await expect(popup.locator('#guidance')).toContainText('GitHub ログインをやり直してください');
   await expect(popup.locator('#github')).toHaveText('GITHUB_AUTHORIZED');
   await expect(popup.locator('#verification')).toHaveText('VERIFICATION_OK');
   await expect(page.getByRole('button', { name: loginName })).toBeVisible();

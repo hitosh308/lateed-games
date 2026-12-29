@@ -140,7 +140,7 @@ function diagnosticPopup(?string $token, Broker\ExchangeStage $stage, string $no
       <title>GitHub 認証 | LATEED GAMES</title>
     </head>
     <body>
-      <p>CMS 管理画面に戻って認証結果を確認してください。</p>
+      <p id="guidance">CMS 管理画面に戻って認証結果を確認してください。</p>
       <h1>認証診断</h1>
       <dl>
         <dt>GitHub 認可</dt><dd id="github">$github</dd>
@@ -153,38 +153,94 @@ function diagnosticPopup(?string $token, Broker\ExchangeStage $stage, string $no
         (() => {
           const show = (id, code) => { document.getElementById(id).textContent = code; };
           const opener = window.opener;
-          show('opener', opener ? 'OPENER_PRESENT' : 'OPENER_MISSING');
-          if (!opener) return;
+          if (!opener || opener.closed) {
+            show('opener', opener ? 'OPENER_CLOSED' : 'OPENER_MISSING');
+            showRetryGuidance();
+            return;
+          }
 
           const origin = $origin;
           const handshake = 'authorizing:github';
-          const timer = setTimeout(() => {
-            window.removeEventListener('message', receive);
-            show('handshake', 'HANDSHAKE_TIMEOUT');
-          }, 15000);
+          const deadline = Date.now() + 60000;
+          let timer;
+          let finished = false;
+          let message = $message;
 
-          function receive(event) {
-            if (event.source !== opener || event.origin !== origin || event.data !== handshake) return;
+          function showRetryGuidance() {
+            show('guidance', 'このタブを閉じ、元の CMS 管理画面を再読み込みしてから GitHub ログインをやり直してください。元の画面が閉じている場合は /admin/ を開き直してください。');
+          }
+
+          function finish(status) {
+            finished = true;
             clearTimeout(timer);
             window.removeEventListener('message', receive);
-            show('handshake', 'HANDSHAKE_CONFIRMED');
-            try {
-              opener.postMessage($message, origin);
-              show('result', 'RESULT_DISPATCHED');
-            } catch {
-              show('result', 'RESULT_SEND_FAILED');
+            window.removeEventListener('focus', retry);
+            window.removeEventListener('pageshow', restore);
+            document.removeEventListener('visibilitychange', visible);
+            show('handshake', status);
+            if (status !== 'HANDSHAKE_CONFIRMED') {
+              message = null;
+              showRetryGuidance();
             }
           }
 
-          window.addEventListener('message', receive);
-          show('handshake', 'HANDSHAKE_WAITING');
-          try {
-            opener.postMessage(handshake, origin);
-          } catch {
-            clearTimeout(timer);
-            window.removeEventListener('message', receive);
-            show('handshake', 'HANDSHAKE_SEND_FAILED');
+          function canContinue() {
+            if (finished) return false;
+            if (opener.closed || window.opener !== opener) {
+              show('opener', opener.closed ? 'OPENER_CLOSED' : 'OPENER_MISSING');
+              finish('HANDSHAKE_OPENER_LOST');
+              return false;
+            }
+            // A suspended tab may receive an event before its pending timer runs.
+            if (Date.now() >= deadline) {
+              finish('HANDSHAKE_TIMEOUT');
+              return false;
+            }
+            return true;
           }
+
+          function receive(event) {
+            if (event.source !== opener || event.origin !== origin || event.data !== handshake) return;
+            if (!canContinue()) return;
+            finish('HANDSHAKE_CONFIRMED');
+            try {
+              opener.postMessage(message, origin);
+              show('result', 'RESULT_DISPATCHED');
+            } catch {
+              show('result', 'RESULT_SEND_FAILED');
+              showRetryGuidance();
+            } finally {
+              message = null;
+            }
+          }
+
+          function retry() {
+            if (!canContinue()) return;
+            clearTimeout(timer);
+            try {
+              opener.postMessage(handshake, origin);
+            } catch {
+              finish('HANDSHAKE_SEND_FAILED');
+              return;
+            }
+            timer = setTimeout(retry, Math.min(1000, Math.max(0, deadline - Date.now())));
+          }
+
+          function visible() {
+            if (document.visibilityState === 'visible') retry();
+          }
+
+          function restore(event) {
+            if (event.persisted) retry();
+          }
+
+          show('opener', 'OPENER_PRESENT');
+          window.addEventListener('message', receive);
+          window.addEventListener('focus', retry);
+          window.addEventListener('pageshow', restore);
+          document.addEventListener('visibilitychange', visible);
+          show('handshake', 'HANDSHAKE_WAITING');
+          retry();
         })();
       </script>
     </body>

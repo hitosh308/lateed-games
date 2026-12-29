@@ -29,6 +29,8 @@
 
 ### WEB-010C-AUTH-DIAG01 の適用と iPhone での確認
 
+WEB-010C-AUTH-FIX01 を適用する場合は [修正版の適用・切戻し手順](WEB-010C-AUTH-FIX01.md) を使う。
+
 1. 上の CMS 更新手順で承認済みの `--cms-only` ZIP を使う。更新前に公開側の `cms-oauth/{auth,callback}.php` と非公開側の `{http,broker}.php` を公開領域外に退避し、この 4 ファイルを同じ ZIP から同時期に切り替える。非公開 PHP の権限は 0600 とする。対応する `admin/` 一式も同じ版に揃え、既存の `oauth.json` と `sessions/` を使う。 [配置表と権限](WEB-010A-owner.md)
 2. iPhone の Safari で元の `/admin/` を開いたまま、GitHub ログインを 1 回実行する。ログインできれば作品一覧が表示される。認証エラーが届いた場合、CMS 側のエラー末尾に失敗段階のコードが表示される。ログインボタンのままなら、GitHub から戻ったタブで「認証診断」を読む。`HANDSHAKE_WAITING` のときは、そのタブを前面にして約 15 秒待つ。結果が届くと CMS がポップアップを閉じる場合がある。
 3. 再現時は画面の固定コードと、元の CMS がログインボタン・エラー・一覧のどれを表示したかだけを控える。URL、ページソース、Cookie や通信内容の採取は不要。PC での比較も同じ手順で行う。パラメーターなしの `/cms-oauth/callback.php` は HTTP 403 と `E_CALLBACK_STATE_MISSING` を返す。

@@ -11,7 +11,21 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const decapIntegrity = '4dee00f3b9dac859ad589cdfe7a821eb38e7f6dc8ffd0da7b21e6a0ef248b4d8';
 const localAuth = 'storageKey="decap-cms-user";retrieve(){const e=window.localStorage.getItem(this.storageKey);return e&&JSON.parse(e)}store(e){window.localStorage.setItem(this.storageKey,JSON.stringify(e))}logout(){window.localStorage.removeItem(this.storageKey)}';
 const memoryAuth = 'user=null;retrieve(){return this.user}store(user){this.user=user}logout(){this.user=null}';
+const handshakeStart = 'handshakeCallback(e,t){const n=';
 const handshake = 'r.data==="authorizing:"+e.provider&&r.origin===this.base_origin';
+const acknowledgeOnce = 'return window.removeEventListener("message",n,!1),window.addEventListener("message",this.authorizeCallback(e,t),!1),this.authWindow.postMessage(r.data,r.origin)';
+// A retry may follow a lost echo. Keep answering until the single result listener completes.
+const acknowledgeRetries = `{
+  if(!receive){
+    receive=this.authorizeCallback(e,(...args)=>{
+      window.removeEventListener("message",n,false);
+      t(...args);
+    });
+    window.addEventListener("message",receive,false);
+  }
+  // Use the CMS realm's native method so the reply carries the CMS as its source.
+  return window.postMessage.call(this.authWindow,r.data,r.origin);
+}`;
 const reply = 'if(r.origin===this.base_origin){if(0===r.data.indexOf("authorization:"';
 
 const localeSerialization = 'raw:c.get("data")?r(c):""';
@@ -56,7 +70,7 @@ export async function stageCms(destination) {
   if (
     createHash('sha256').update(bundle).digest('hex') !== decapIntegrity
     || [
-      localAuth, handshake, reply, workflowFailure, localeSerialization, localeFallback,
+      localAuth, handshakeStart, handshake, acknowledgeOnce, reply, workflowFailure, localeSerialization, localeFallback,
       collectionLocaleFilter, entryTitle, workflowBranch,
     ].some(fragment => source.split(fragment).length !== 2)
   ) {
@@ -100,7 +114,9 @@ export async function stageCms(destination) {
 
   // Keep auth in memory and accept messages from the popup opened for this login.
   const productionBundle = source.replace(localAuth, memoryAuth)
+    .replace(handshakeStart, 'handshakeCallback(e,t){let receive;const n=')
     .replace(handshake, 'r.source===this.authWindow&&' + handshake)
+    .replace(acknowledgeOnce, acknowledgeRetries)
     .replace(reply, 'if(r.source===this.authWindow&&typeof r.data==="string"&&' + reply.slice(3));
   // A failed first save must not leave a placeholder mistaken for a remote workflow branch.
   // List, label and edit single-language news without creating an empty translation.
@@ -129,7 +145,7 @@ export async function stageCms(destination) {
   await copyFile(join(root, 'cms-prototype/oauth/broker.php'), join(privateDir, 'broker.php'));
   await chmod(join(privateDir, 'oauth.example.json'), 0o600);
   await mkdir(join(destination, 'docs'));
-  for (const file of ['WEB-010A-owner.md', 'WEB-010A-acceptance.md', 'WEB-010C-owner.md', 'WEB-012-owner.md']) {
+  for (const file of ['WEB-010A-owner.md', 'WEB-010A-acceptance.md', 'WEB-010C-owner.md', 'WEB-010C-AUTH-FIX01.md', 'WEB-012-owner.md']) {
     await copyFile(join(root, 'docs/cms-production', file), join(destination, 'docs', file));
   }
 }
