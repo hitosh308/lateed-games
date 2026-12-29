@@ -16,7 +16,10 @@ function staticName(string $name): bool
 function staticAsset(string $root, string $name): bool
 {
     $extensions = staticLayout()['directories'][$root] ?? null;
-    return $extensions !== null && preg_match('~\.(?:' . $extensions . ')\z~i', $name) === 1;
+    // Apache can interpret intermediate filename extensions as handlers.
+    return $extensions !== null
+        && preg_match('~\.(?:' . staticLayout()['executableExtensions'] . ')(?:\.|\z)~i', $name) === 0
+        && preg_match('~\.(?:' . $extensions . ')\z~i', $name) === 1;
 }
 
 function digest(string $path): string
@@ -202,6 +205,9 @@ function checkLive(string $web): void
 if (PHP_SAPI !== 'cli') {
     http_response_code(404);
     exit;
+}
+if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') !== __FILE__) {
+    return;
 }
 
 try {

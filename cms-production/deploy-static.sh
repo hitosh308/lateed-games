@@ -9,7 +9,9 @@ die() {
 
 usage() {
   die "Usage: sh deploy-static.sh --dry-run|--apply SHA RELEASE_JSON_SHA256
-       sh deploy-static.sh --rollback-dry-run|--rollback"
+       sh deploy-static.sh --rollback-dry-run|--rollback
+       sh deploy-static.sh --pull-pause|--pull-resume
+       sh deploy-static.sh --apply-pull SHA RELEASE_JSON_SHA256 RUN_NUMBER"
 }
 
 validate_approval() {
@@ -30,7 +32,18 @@ case "$operation" in
     sha=$2
     approved=$3
     ;;
-  --rollback-dry-run|--rollback)
+  --apply-pull)
+    test "$#" -eq 4 || usage
+    validate_approval "$2" "$3"
+    sha=$2
+    approved=$3
+    sequence=$4
+    case "$sequence" in
+      ''|0*|*[!0-9]*) die "Invalid publication run number." ;;
+    esac
+    test "${#sequence}" -le 10 || die "Invalid publication run number."
+    ;;
+  --rollback-dry-run|--rollback|--pull-pause|--pull-resume)
     test "$#" -eq 1 || usage
     ;;
   *) usage ;;
@@ -43,6 +56,9 @@ web="$home/www/lateed-games"
 lock="$releases/.deploy-lock"
 history="$releases/.deploy-history"
 pending="$releases/.deploy-pending"
+https_pending="$releases/.https-pending"
+enabled="$releases/.pull-enabled"
+attempted="$releases/.pull-attempted"
 verifier="$tools/verify-release.php"
 
 test "$(CDPATH='' cd -P "$releases" && pwd -P)" = "$releases" || die "Invalid staging root."
@@ -54,12 +70,41 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 
-for path in "$history" "$pending"; do
+for path in "$history" "$pending" "$https_pending" "$enabled" "$attempted"; do
   test ! -L "$path" || die "Unsafe deployment state: $path"
   if test -e "$path"; then
     test -f "$path" || die "Unsafe deployment state: $path"
   fi
 done
+
+case "$operation" in
+  --pull-pause)
+    rm -f -- "$enabled"
+    exit 0
+    ;;
+  --pull-resume)
+    test ! -e "$pending" || die "Recover the interrupted deployment before resuming pull."
+    test ! -e "$https_pending" || die "Recheck public HTTPS before resuming pull."
+    touch "$enabled"
+    exit 0
+    ;;
+  --apply-pull)
+    test -f "$enabled" || die "Pull is paused."
+    test ! -e "$pending" || die "Recover the interrupted deployment before applying a release."
+    test ! -e "$https_pending" || die "Recheck public HTTPS before applying a release."
+    if test -f "$attempted"; then
+      highwater=$(cat "$attempted")
+      case "$highwater" in
+        ''|0*|*[!0-9]*) die "Invalid pull state." ;;
+      esac
+      test "${#highwater}" -le 10 || die "Invalid pull state."
+      if test "$sequence" -le "$highwater"; then
+        echo "Publication already consumed."
+        exit 0
+      fi
+    fi
+    ;;
+esac
 
 last=
 if test -f "$history"; then
@@ -67,6 +112,12 @@ if test -f "$history"; then
 fi
 
 case "$operation" in
+  --dry-run|--apply|--apply-pull)
+    if test -f "$history"; then
+      awk -v sha="$sha" -v approved="$approved" '$3 == sha && $4 != approved { exit 1 }' "$history" ||
+        die "Release metadata conflict for $sha: deployment history has a different hash."
+    fi
+    ;;
   --rollback*)
     test -n "$last" || die "No recorded successful release. Use the first-deployment backup."
     if test -f "$pending"; then
@@ -113,9 +164,22 @@ sync_release --dry-run --itemize-changes
 case "$operation" in
   --dry-run|--rollback-dry-run) exit 0 ;;
 esac
-if test ! -f "$pending" && test "${last:-}" != "" && test "$sha:$approved" = "$last_sha:$last_approved"; then
-  echo "Already deployed and verified."
+if test "$operation" = --apply-pull; then
+  # Consume before live writes so even a failed publication cannot replay after rollback.
+  printf '%s\n' "$sequence" > "$lock/attempted"
+  mv -f -- "$lock/attempted" "$attempted"
+fi
+if test ! -f "$pending" && test -n "$last" && test "$sha:$approved" = "$last_sha:$last_approved"; then
+  if test "$operation" = --apply-pull; then
+    touch "$https_pending"
+  fi
+  echo "File deployment already current: $sha"
   exit 0
+fi
+
+# An operator write or rollback pauses CRON under the same lock as its apply.
+if test "$operation" != --apply-pull; then
+  rm -f -- "$enabled"
 fi
 
 # Mark the attempt before writes. A failed rsync or postflight leaves the recovery marker.
@@ -132,5 +196,9 @@ if test -z "$last" || test "$sha:$approved" != "$last_sha:$last_approved"; then
   printf '%s %s %s %s\n' "$(date -u +%FT%TZ)" "$operation" "$sha" "$approved" >> "$lock/history"
   mv -f -- "$lock/history" "$history"
 fi
+# Leave a durable gate before clearing the file deployment recovery marker.
+if test "$operation" = --apply-pull; then
+  touch "$https_pending"
+fi
 rm -- "$pending"
-echo "Deployment verified: $sha"
+echo "File deployment verified: $sha"

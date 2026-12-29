@@ -38,13 +38,20 @@ jobs:
       - run: npm ci --prefix cms-prototype
       - run: npm run check
       - run: npm run build
+      - name: Enable PHP ZIP support when missing
+        run: |
+          if ! php --ri zip > /dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y "php$(php -r 'echo PHP_MAJOR_VERSION . "." . PHP_MINOR_VERSION;')-zip"
+          fi
       - name: Verify PHP and isolated release deployment
         run: |
           php --version
           rsync --version
+          php --ri zip
           php cms-prototype/oauth/broker.test.php
           find cms-production -name '*.php' -print0 | xargs -0 -n1 php -l
-          node --test cms-production/tests/release.test.mjs
+          node --test cms-production/tests/{release,pull-release}.test.mjs
       - run: npx playwright install --with-deps --only-shell chromium
       - run: npm test -- --reporter=dot,github
       - run: npx playwright test -c cms-production/playwright.config.ts --reporter=dot,github

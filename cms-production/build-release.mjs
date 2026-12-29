@@ -13,6 +13,7 @@ const commit = /^[0-9a-f]{40}$/;
 const runUrl = /^https:\/\/github\.com\/hitosh308\/lateed-games\/actions\/runs\/[0-9]+$/;
 const staticName = new RegExp('^' + layout.name + '$');
 const directories = Object.keys(layout.directories);
+const executableExtension = new RegExp('\\.(?:' + layout.executableExtensions + ')(?:\\.|$)', 'i');
 
 function run(command, args, cwd = root) {
   return execFileSync(command, args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }).trim();
@@ -35,7 +36,7 @@ async function listStaticFiles(directory, prefix = '') {
       if (!children.length) throw new Error('Empty static directory: ' + path);
       files.push(...children);
     } else if (entry.isFile() && (prefix
-      ? new RegExp('\\.(?:' + layout.directories[root] + ')$', 'i').test(entry.name)
+      ? !executableExtension.test(entry.name) && new RegExp('\\.(?:' + layout.directories[root] + ')$', 'i').test(entry.name)
       : layout.files.includes(path))) {
       files.push(path);
     } else {
