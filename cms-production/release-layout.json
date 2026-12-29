@@ -7,6 +7,7 @@
     "ja": "html",
     "en": "html"
   },
+  "executableExtensions": "php[0-9]*|phtml|pht|phar|cgi|fcgi|pl|shtml",
   "name": "[A-Za-z0-9_-][A-Za-z0-9_.-]*",
   "robots": "User-agent: *\nAllow: /\nSitemap: https://lateed-games.com/sitemap.xml\n"
 }

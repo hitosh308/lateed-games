@@ -1,6 +1,6 @@
 # WEB-012｜正式 release と手動本番配備
 
-対象は `hitosh308/lateed-games` と `https://lateed-games.com`。オーナーが承認後に既存の SSH と SFTP で操作する。静的配備先は `~/www/lateed-games`。CMS の更新は別の作業として行う。
+対象は `hitosh308/lateed-games` と `https://lateed-games.com`。オーナーが承認後に既存の SSH と SFTP で操作する。静的配備先は `~/www/lateed-games`。CMS の更新は別の作業として行う。WEB-015A 導入後の通常の静的公開には [自動配信の手順](WEB-015A-owner.md) を使う。
 
 ## 1. オーナーが承認した SHA から生成する
 
