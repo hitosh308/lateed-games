@@ -34,6 +34,8 @@ test('WEB-011 release fixture generates public canonical URLs with localized OGP
         cp(join(root, path), join(temp, path), { recursive: true })),
       linkFixturePackages(root, temp),
     ]);
+    // The refusal case must be independent of the current production legal data.
+    await rm(join(temp, 'src/content/legal'), { recursive: true, force: true });
     await expect(build()).rejects.toThrow('release requires approved Japanese and English privacy pages');
 
     const input = fixtureInput();
