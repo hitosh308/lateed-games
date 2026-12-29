@@ -5,7 +5,7 @@
 ## GitHub の初回設定
 
 1. `main` に適用する既存ルールを確認する。必須チェック `verify`、PR 経由、強制 push と削除の禁止を維持する。Settings → General → Releases で **Enable release immutability** を有効にする。設定は以降に公開する Release に適用される。 [GitHub の不変リリース設定](https://docs.github.com/en/repositories/releasing-projects-on-github/preventing-changes-to-your-releases)
-2. Settings → Environments に `production-static-release` を作り、Deployment branches and tags を **Selected branches and tags** にして Branch の `main` だけを許可する。オーナー単独運用の承認操作は `Run workflow`。ワークフローは本人の初回実行と、dispatch 時点の `main` の完全 SHA を要求する。
+2. Settings → Environments に `production-static-release` を作り、Deployment branches and tags を **Selected branches and tags** にして Branch の `main` だけを許可する。オーナー単独運用の承認操作は `Run workflow`。ワークフローは本人の初回実行に限定し、起動イベントの `github.sha` を承認対象として固定する。
 3. このリポジトリだけを選択した fine-grained PAT を作る。有効期限を設定し、Repository permissions の **Administration: Read-only** を与える。上記 Environment のシークレット `RELEASE_SETTINGS_READ_TOKEN` に登録する。このトークンは不変化設定の読み取り専用。期限前に更新する。オーナーの GitHub CLI でも `gh api repos/hitosh308/lateed-games/immutable-releases --jq .enabled` が `true` を返すことを確認する。 [不変化設定の REST API](https://docs.github.com/en/rest/repos/repos#check-if-immutable-releases-are-enabled-for-a-repository)
 4. オーナー管理の端末の非公開ディレクトリで公開署名専用の鍵を作る。既存 CMS の鍵や SSH 鍵とは別に発行する。
 
@@ -54,8 +54,8 @@
 
 ## 通常の公開
 
-1. オーナーが `main` の差分と最新コミットの **push** CI 成功を確認し、完全 SHA を控える。Actions → **Publish static site** → **Run workflow** で Branch を `main` にし、`approved_sha` に SHA を入力する。コミットによって正式ビルドの公開条件を満たせない場合は、既存の公開ゲートで停止する。
-2. Actions の `build` と `publish` の成功を確認する。ワークフローは検証済み ZIP を draft に登録し、digest を照合してから不変 Release として公開する。公開中に `main` が進んだ場合は対象を確認し、新しい dispatch からやり直す。途中で失敗した draft やタグは、対象番号と同じ SHA で未公開と確認できたものだけを、必要に応じて整理する。
+1. オーナーが `main` の差分と最新コミットの **push** CI 成功を確認する。Actions → **Publish static site** → **Run workflow** で Branch を `main` にして実行する。SHA の入力欄はなく、実行時の `github.sha` が今回の承認対象になる。承認 SHA は `build` の `Approved dispatch commit` ログで確認できる。
+2. Actions の `build` と `publish` の成功を確認する。ビルド前、タグ作成前、Release 公開直前のいずれかの照合で `main` の先頭が承認 SHA と異なる場合は停止する。公開ゲートや対象 SHA の push CI が通らない場合も停止する。新しい `main` を公開するときは、その差分と CI を確認して **Run workflow** から新規に実行する。検証済み ZIP は draft に登録され、digest の照合後に不変 Release として公開される。途中で失敗した draft やタグは、対象番号と同じ SHA で未公開と確認できたものだけを、必要に応じて整理する。
 3. 次回の CRON 実行後、`pull.log` で承認 SHA の `File deployment verified` と `Public HTTPS verified` を確認する。前者はローカルファイルの照合と `.deploy-history` の記録が済んだ状態。後者は `https://lateed-games.com/release.json` の HTTP 200、JSON 内の `sha`、レスポンス全体の SHA-256、および `/ja/` と `/en/` の HTTP 200 が確認できた状態。初回導入後や配信構成を変更したときは [WEB-012 の HTTPS 受入確認](WEB-012-owner.md#3-https-で受入確認する) も行う。
 4. 自動配備に使うポインターはこのリポジトリの **Latest Release**。別用途の Release は Latest に指定しない。CRON の間に複数の公開指示が完了したときは、その時点の Latest だけが配備対象になる。ネットワーク異常、API 制限、成果物・HTTPS 照合のエラーは `pull.log` に出る。変更がないときは Release 情報を照会して終了する。
 

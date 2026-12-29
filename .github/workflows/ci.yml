@@ -38,6 +38,7 @@ jobs:
       - run: npm ci --prefix cms-prototype
       - run: npm run check
       - run: npm run build
+      - run: node --test .github/tests/publish-static.test.mjs
       - name: Enable PHP ZIP support when missing
         run: |
           if ! php --ri zip > /dev/null; then
