@@ -23,11 +23,10 @@ const acknowledgeRetries = `{
     });
     window.addEventListener("message",receive,false);
   }
-  return this.authWindow.postMessage(r.data,r.origin);
+  // Use the CMS realm's native method so the reply carries the CMS as its source.
+  return window.postMessage.call(this.authWindow,r.data,r.origin);
 }`;
 const reply = 'if(r.origin===this.base_origin){if(0===r.data.indexOf("authorization:"';
-const popupGeometry = 'const i=IU[n]||IU.github,o=screen.width/2-i.width/2,a=screen.height/2-i.height/2;';
-const namedAuthPopup = 'this.authWindow=window.open(s,"Netlify Authorization",`width=${i.width}, height=${i.height}, top=${a}, left=${o}`),this.authWindow.focus()';
 
 const localeSerialization = 'raw:c.get("data")?r(c):""';
 const omitEmptyLocale = 'raw:c.get("data")&&!c.getIn(["data","__lateedOmitLocale"])?r(c):""';
@@ -72,7 +71,7 @@ export async function stageCms(destination) {
     createHash('sha256').update(bundle).digest('hex') !== decapIntegrity
     || [
       localAuth, handshakeStart, handshake, acknowledgeOnce, reply, workflowFailure, localeSerialization, localeFallback,
-      popupGeometry, namedAuthPopup, collectionLocaleFilter, entryTitle, workflowBranch,
+      collectionLocaleFilter, entryTitle, workflowBranch,
     ].some(fragment => source.split(fragment).length !== 2)
   ) {
     throw new Error('Expected the reviewed Decap 3.20.0 distribution and patch locations.');
@@ -118,9 +117,6 @@ export async function stageCms(destination) {
     .replace(handshakeStart, 'handshakeCallback(e,t){let receive;const n=')
     .replace(handshake, 'r.source===this.authWindow&&' + handshake)
     .replace(acknowledgeOnce, acknowledgeRetries)
-    // Open a fresh tab from the login gesture and retain its WindowProxy.
-    .replace(popupGeometry, '')
-    .replace(namedAuthPopup, 'this.authWindow=window.open(s,"_blank")')
     .replace(reply, 'if(r.source===this.authWindow&&typeof r.data==="string"&&' + reply.slice(3));
   // A failed first save must not leave a placeholder mistaken for a remote workflow branch.
   // List, label and edit single-language news without creating an empty translation.

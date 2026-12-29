@@ -81,7 +81,8 @@ const test = base.extend<{
                 window.addEventListener('message', event => {
                   if (event.data !== 'authorizing:github') return;
                   document.documentElement.dataset.echoOrigin = String(event.origin === location.origin);
-                  document.documentElement.dataset.echoSource = String(event.source === window.opener);
+                  document.documentElement.dataset.echoSource = event.source === window.opener ? 'opener'
+                    : event.source === window ? 'self' : event.source === null ? 'null' : 'other';
                   if (event.source !== window.opener || event.origin !== location.origin
                     || !${holdHandshakeEcho} || document.documentElement.dataset.acceptEcho === 'true') return;
                   event.stopImmediatePropagation();
