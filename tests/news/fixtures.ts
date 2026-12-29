@@ -111,7 +111,11 @@ export async function buildNewsFixture(dir: string, populated: boolean) {
     linkFixturePackages(root, dir),
   ]);
 
-  await rm(join(dir, 'src/content/posts'), { force: true, recursive: true });
+  await Promise.all([
+    rm(join(dir, 'src/content/posts'), { force: true, recursive: true }),
+    // Production legal records must not leak into the historical news fixture.
+    rm(join(dir, 'src/content/legal'), { force: true, recursive: true }),
+  ]);
   if (populated) await writeArticles(dir);
 
   await exec(process.execPath, [join(root, 'node_modules/astro/bin/astro.mjs'), 'build'], {
