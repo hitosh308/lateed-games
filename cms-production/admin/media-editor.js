@@ -107,8 +107,9 @@ export function createMediaEditor() {
   let objectUrl;
   let finalizing = false;
 
-  function message(value) {
+  function message(value, reveal = false) {
     status.textContent = value;
+    if (reveal) status.scrollIntoView({ block: 'nearest' });
   }
   function link(href, label) {
     result.hidden = !href;
@@ -219,7 +220,7 @@ export function createMediaEditor() {
       message('検査が完了しました。承認記録を入力してください。');
     } catch (error) {
       resetFiles();
-      message(job.signal.aborted ? '検査を中断しました。' : error.message);
+      message(job.signal.aborted ? '検査を中断しました。' : error.message, true);
     } finally {
       if (work === job) {
         work = undefined;
@@ -306,13 +307,13 @@ export function createMediaEditor() {
         message('素材をまとめたコミットから PR を作成しています。');
       };
       const url = await api.publish(state, plan, job.signal);
-      message('登録 PR を作成しました。');
       link(url, '登録 PR を開く');
+      message('登録 PR を作成しました。', true);
       resetFiles();
       lock(true);
     } catch (error) {
-      message(job.signal.aborted ? '送信を中断しました。' : error.message);
       if (!job.signal.aborted) link(recoveryUrl, '登録状況を GitHub で確認');
+      message(job.signal.aborted ? '送信を中断しました。' : error.message, true);
       lock(false);
     } finally {
       finalizing = false;

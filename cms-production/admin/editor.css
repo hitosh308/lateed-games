@@ -83,7 +83,16 @@
 
 .media-dialog::backdrop { background: #14263899; }
 .media-dialog header, .media-actions { display: flex; gap: 0.65rem; flex-wrap: wrap; align-items: center; }
-.media-dialog header { justify-content: space-between; }
+.media-dialog header {
+  justify-content: space-between;
+  position: sticky;
+  top: -1.2rem;
+  z-index: 1;
+  background: #fff;
+  margin: -1.2rem -1.2rem 0;
+  padding: 0.8rem 1.2rem;
+}
+.media-dialog [role=status] { scroll-margin-top: 4.75rem; }
 .media-dialog h2 { font-size: 1.25rem; margin: 0; }
 .media-dialog fieldset { min-width: 0; border: 1px solid #bdc9d6; padding: 0.75rem; margin: 0.7rem 0; }
 .media-dialog label { display: block; margin: 0.55rem 0; }

@@ -1151,7 +1151,7 @@ test('rejects a slug held by an English-only article even when the listing is st
 });
 
 async function mediaDialog(page: Page, mobile = false) {
-  if (mobile) await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize(mobile ? { width: 390, height: 844 } : { width: 1440, height: 960 });
   await signIn(page);
   await page.getByRole('button', { name: '素材・トレーラー登録' }).click();
   const dialog = page.getByRole('dialog', { name: '素材・トレーラー登録' });
@@ -1168,6 +1168,9 @@ async function mediaApproval(dialog: Awaited<ReturnType<typeof mediaDialog>>) {
 }
 
 test('WEB-017 validates images before sending and creates one approved image PR', async ({ cms: { page, github }, preview }) => {
+  const prior = fixtureImage('fixture-hero', 'concept');
+  const duplicate = await fixtureImageBytes(prior);
+  github.seedMain('public' + prior.path, duplicate);
   const dialog = await mediaDialog(page);
   const image = dialog.getByLabel('画像ファイル');
   const check = dialog.getByRole('button', { name: 'ファイルを確認' });
@@ -1194,7 +1197,21 @@ test('WEB-017 validates images before sending and creates one approved image PR'
   await mediaApproval(dialog);
   await submit.click();
   await expect(dialog.getByRole('status')).toContainText('素材 ID は英小文字');
+  await dialog.getByLabel('素材 ID', { exact: true }).fill(prior.id);
+  await mediaApproval(dialog);
+  await submit.click();
+  await expect(dialog.getByRole('status')).toContainText('素材 ID は登録済み');
   await dialog.getByLabel('素材 ID', { exact: true }).fill('approved-fixture');
+  await image.setInputFiles({ name: 'duplicate.png', mimeType: 'image/png', buffer: duplicate });
+  await check.click();
+  await expect(dialog.getByRole('status')).toContainText('検査が完了');
+  await mediaApproval(dialog);
+  await submit.click();
+  await expect(dialog.getByRole('status')).toContainText('同じバイトの素材は登録済み');
+  expect(github.writes).toEqual([]);
+  await image.setInputFiles({ name: 'image.png', mimeType: 'image/png', buffer: bytes });
+  await check.click();
+  await expect(dialog.getByRole('status')).toContainText('検査が完了');
   await mediaApproval(dialog);
   await capture(page, 'web017-image-desktop');
   await submit.click();
