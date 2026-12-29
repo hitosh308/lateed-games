@@ -6,13 +6,15 @@
 
 本番で `GITHUB_AUTHORIZED` と `VERIFICATION_OK` が表示され、GitHub App の認可とサーバー側の検証は通過した。`OPENER_PRESENT` は元ウィンドウへの参照が得られたことを示す。`HANDSHAKE_WAITING` と `RESULT_NOT_SENT` から、コールバックが検証済みの handshake 応答を得られず、認証結果を送信していない段階まで絞り込める。
 
-旧コールバックは握手メッセージを一度だけ送信し、15 秒後に待ち受けを終了していた。固定版 Decap CMS 3.20.0 の `Authenticator.handshakeCallback` も、最初の正しい要求に応答すると handshake のリスナーを解除していた。このため、要求と応答のどちらで一度の配送機会を逃しても回復経路がなかった。iPhone 実機でどちらの配送が止まったか、Safari のタブ中断・再読み込みやウィンドウ参照の変化が関係したかは未確認。
+旧コールバックは handshake を一度だけ送信し、15 秒後に待ち受けを終了していた。固定版 Decap CMS 3.20.0 の `Authenticator.handshakeCallback` も、最初の正しい要求に応答すると handshake のリスナーを解除していた。このため、要求や応答が欠落すると回復経路がなかった。
+
+Playwright WebKit では、CMS が正しい origin・source の要求を受信し、コールバックにも応答が到達した。応答の origin は正しかったが、`MessageEvent.source` が `window.opener` と一致せず、コールバックが応答を拒否していた。ポップアップを新規タブとして開く変更でも再現した。CMS 自身の `window.postMessage` を、検証済みポップアップを受け手として呼び出すと、同じ source 照合を通過し、ログインが成功した。iPhone 実機でも同じ source 不一致が起きたかは未確認。
 
 修正版はコールバックの実行開始から最長 60 秒、1 秒間隔で handshake を再送する。タイマーが遅延しても、コールバック側のタブが再表示・フォーカスされたときや履歴キャッシュから復帰したときに期限を確認して再試行する。Decap は同じログインのポップアップからの再要求に応答し、結果リスナーを一つだけ登録する。コールバックは既存の origin・source・メッセージ照合を通過した最初の応答に対し認証結果を一度だけ送信する。CMS 側の origin・source・型および provider ごとのメッセージ形式の照合、認証情報のメモリ保持、サーバー側の PKCE、state、オーナー・権限検証、セキュリティヘッダーは従来どおり。
 
 ## 自動検証と実機の範囲
 
-CI の `verify` は PHP の OAuth・配備保護、公開サイト、梱包済み CMS の Chromium テストを実行する。CMS の認証テストには GitHub を模擬した正常ログイン・認可拒否、最初の handshake 応答の欠落からの復旧、復帰イベント、照合に失敗するメッセージ、重複応答、期限切れ、opener の切断を含む。WebKit でも同じ認証テストを実行する。復帰テストではイベントを模擬する。iPhone Safari での実際のタブ切替、OS による中断や破棄からの復帰、実際の GitHub App からの遷移と本番ログインはオーナーの実機確認項目。
+CI の `verify` は PHP の OAuth・配備保護、公開サイト、梱包済み CMS の Chromium テストを実行する。`verify-cms-webkit` は WebKit で同じ OAuth シナリオを検証する。シナリオには GitHub を模擬した正常ログイン・認可拒否、最初の handshake 応答の欠落からの復旧、照合に失敗するメッセージと重複応答、期限切れ、opener の切断を含む。復帰テストではイベントを模擬する。iPhone Safari での実際のタブ切替、OS による中断や破棄からの復帰、実際の GitHub App からの遷移と本番ログインはオーナーの実機確認項目。 [レビュー用 PR のチェック結果](https://github.com/hitosh308/lateed-games/pull/24/checks)
 
 ## オーナー承認後の本番適用
 
