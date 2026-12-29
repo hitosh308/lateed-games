@@ -1,14 +1,13 @@
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readdir, readFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 
 export const repository = '/repos/hitosh308/lateed-games';
 export const rawPrefix = '/hitosh308/lateed-games/refs/heads/main/';
-const existingFiles = [
-  'src/content/settings/site.json', 'src/content/support/faq.json', 'src/content/media/registry.json',
-];
 const base = '0'.repeat(40);
 
 type File = { path: string; sha: string; type: 'blob' };
+type TreeChange = Omit<File, 'sha'> & { sha: string | null };
 type Pull = {
   number: number;
   state: 'open';
@@ -20,13 +19,9 @@ type Pull = {
 };
 
 export async function mockGitHub() {
-  const paths = [...existingFiles];
-  for (const lang of ['ja', 'en']) {
-    const directory = 'src/content/games/' + lang;
-    for (const file of await readdir(new URL('../../' + directory, import.meta.url))) {
-      paths.push(directory + '/' + file);
-    }
-  }
+  // Include root blobs because Decap asks for main: when no media folder is configured.
+  const paths = execFileSync('git', ['ls-files', '-z'], { cwd: new URL('../../', import.meta.url), encoding: 'utf8' })
+    .split('\0').filter(path => path && (!path.includes('/') || path.startsWith('src/content/')));
 
   const blobs = new Map<string, string>();
   function blob(content: string) {
@@ -36,13 +31,7 @@ export async function mockGitHub() {
   }
   const main: File[] = [];
   for (const path of paths) {
-    let content = await readFile(new URL('../../' + path, import.meta.url));
-    if (path === 'src/content/settings/site.json') {
-      // Keep the invalid contact/initial registration test independent of production.
-      const settings = JSON.parse(content.toString('utf8'));
-      settings.contact = { state: 'preparing' };
-      content = Buffer.from(JSON.stringify(settings));
-    }
+    const content = await readFile(new URL('../../' + path, import.meta.url));
     main.push({ path, type: 'blob', sha: blob(content.toString('base64')) });
   }
 
@@ -91,7 +80,7 @@ export async function mockGitHub() {
       const files = commits.get(sha);
       return files && {
         files: files.filter(file => main.find(original => original.path === file.path)?.sha !== file.sha)
-          .map(file => ({ filename: file.path, sha: file.sha, patch: 'fixture diff',
+          .map(file => ({ filename: file.path, sha: file.sha, patch: file.path.endsWith('.png') ? undefined : 'fixture diff',
             status: main.some(original => original.path === file.path) ? 'modified' : 'added' })),
         base_commit: { sha: base },
         commits: [{ sha, parents: [{ sha: base }] }],
@@ -107,9 +96,11 @@ export async function mockGitHub() {
     }
     if (method === 'POST' && route === '/git/trees' && commits.has(body.base_tree)) {
       const sha = nextId(trees);
-      const changes: File[] = body.tree;
-      if (changes.some(file => !blobs.has(file.sha) || !file.path.startsWith('src/content/'))) return;
-      trees.set(sha, [...commits.get(body.base_tree)!.filter(file => !changes.some(change => change.path === file.path)), ...changes]);
+      const changes: TreeChange[] = body.tree;
+      const written = changes.filter((file): file is File => file.sha !== null);
+      if (written.some(file => !blobs.has(file.sha))) return;
+      const untouched = commits.get(body.base_tree)!.filter(file => !changes.some(change => change.path === file.path));
+      trees.set(sha, [...untouched, ...written]);
       return { sha };
     }
     if (method === 'POST' && route === '/git/commits' && trees.has(body.tree)) {
@@ -157,10 +148,20 @@ export async function mockGitHub() {
       if (pulls.length || main.some(file => file.path === path)) throw new Error('Expected a new fixture path before saving');
       main.push({ path, type: 'blob', sha: blob(Buffer.from(raw).toString('base64')) });
     },
+    addFileToDraft(pull: Pull, path: string, content: Buffer) {
+      const sha = nextId(commits);
+      commits.set(sha, [...commits.get(pull.head.sha)!, { path, type: 'blob', sha: blob(content.toString('base64')) }]);
+      branches.set(pull.head.ref, sha);
+      pull.head.sha = sha;
+    },
     authorizedUrl: undefined as URL | undefined, apiCalls, writes, pulls, raw,
     files(ref: string) {
-      return commits.get(ref)?.filter(file => main.find(original => original.path === file.path)?.sha !== file.sha)
-        .map(file => file.path).sort();
+      const files = commits.get(ref);
+      if (!files) return;
+      const oldFiles = new Map(main.map(file => [file.path, file.sha]));
+      const newFiles = new Map(files.map(file => [file.path, file.sha]));
+      return [...new Set([...oldFiles.keys(), ...newFiles.keys()])]
+        .filter(path => oldFiles.get(path) !== newFiles.get(path)).sort();
     },
     read,
     write,
