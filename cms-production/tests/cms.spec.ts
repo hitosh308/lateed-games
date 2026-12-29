@@ -837,6 +837,17 @@ test('saves FAQ JSON and edits the existing privacy policy in both languages', a
   const result = faqSchema.parse(JSON.parse(github.raw('src/content/support/faq.json', faq.head.sha)!));
   expect(result.items[0]).toMatchObject({ id: 'isolated-faq', gameSlug: 'fixture-existing-game', question: { ja: '質問', en: 'Question' }, answer: { ja: '回答', en: 'Answer' } });
 
+  await expect(page.getByRole('button', { name: /ステータス.*下書き/ })).toBeVisible();
+  const firstFaqCommit = faq.head.sha;
+  await page.getByLabel('English (必須)', { exact: true }).nth(1).fill('Updated FAQ answer');
+  await page.getByRole('button', { name: '保存', exact: true }).click();
+  await expect.poll(() => faq.head.sha).not.toBe(firstFaqCommit);
+  expect(github.files(faq.head.sha)).toEqual(['src/content/support/faq.json']);
+  expect(JSON.parse(github.raw('src/content/support/faq.json', faq.head.sha)!)).toEqual({
+    ...result,
+    items: [{ ...result.items[0], answer: { ja: '回答', en: 'Updated FAQ answer' } }],
+  });
+
   await page.getByRole('link', { name: /FAQ.*エントリを作成中/ }).click();
   await page.getByTestId('legal').click();
   await page.locator('a[href="#/collections/legal/entries/privacy"]').click();
@@ -859,7 +870,9 @@ test('saves FAQ JSON and edits the existing privacy policy in both languages', a
 
   await preview.apply(github, faq.head.sha, legal.head.sha);
   await preview.build();
-  expect(await preview.page('en/support')).toContain('Question');
+  const support = await preview.page('en/support');
+  expect(support).toContain('Question');
+  expect(support).toContain('Updated FAQ answer');
   expect(await preview.page('ja/support')).toContain('回答');
   expect(await preview.page('en/privacy')).toContain('<h2 id="privacy">Privacy</h2>');
 });
@@ -917,52 +930,13 @@ for (const [index, lang] of ['ja', 'en'].entries()) {
     const path = `src/content/posts/${lang}/${slug}.md`;
     await page.getByLabel(/URL スラッグ/).first().fill(slug);
     await page.getByLabel(/^公開日（/).first().fill('2026-01-01');
-    await page.getByLabel(/^タイトル/).nth(index).fill(title);
+    await fillLocalized(page, index, title);
     await page.getByLabel(/^概要/).nth(index).fill(title);
-    const seoTitle = page.getByLabel('SEO タイトル (条件付き必須)', { exact: true }).nth(index);
-    const seoDescription = page.getByLabel('SEO 説明 (条件付き必須)', { exact: true }).nth(index);
-    const body = page.getByLabel(/^本文（/).nth(index);
-    const saveButton = page.getByRole('button', { name: '保存', exact: true });
-    const validation = page.getByRole('alert');
-    const language = lang === 'ja' ? '日本語' : '英語';
-    const og = page.getByRole('combobox', { name: /OGP 画像.*任意/ }).nth(index);
-
-    if (lang === 'ja') {
-      await seoTitle.evaluate(input => input.scrollIntoView({ block: 'center' }));
-      await capture(page, '08-news-seo-desktop');
-      await page.setViewportSize({ width: 390, height: 844 });
-    }
-    await expect(og).toBeVisible();
-    await body.fill(`## ${title}\n\n${title}`);
-    await expect(seoTitle).toBeEmpty();
-    await expect(seoDescription).toBeEmpty();
-    await saveButton.click();
-    await expect(validation.filter({ hasText: language }).last()).toContainText(/SEO タイトル.*SEO 説明.*必須項目です/);
-    expect(github.writes).toHaveLength(0);
-    if (lang === 'ja') {
-      const bounds = await seoTitle.boundingBox();
-      expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(390);
-      await seoTitle.scrollIntoViewIfNeeded();
-      await expect(seoTitle).toBeInViewport();
-      await capture(page, '09-news-seo-mobile');
-    }
-
-    await seoTitle.fill('Updated SEO title');
-    await saveButton.click();
-    await expect(validation.filter({ hasText: language }).last()).toContainText('SEO 説明：必須項目です');
-    await expect(validation.filter({ hasText: language }).last()).not.toContainText('SEO タイトル・SEO 説明');
-    expect(github.writes).toHaveLength(0);
-
-    await seoDescription.fill('Updated SEO description');
-    await body.fill('');
-    await saveButton.click();
-    await expect(validation.filter({ hasText: language }).last()).toContainText('本文は必須です');
-    expect(github.writes).toHaveLength(0);
-    await body.fill(`## ${title}\n\n${title}`);
+    if (lang === 'ja') await page.setViewportSize({ width: 390, height: 844 });
     const pull = await save(page, github, 'posts', slug);
     expect(github.files(pull.head.sha)).toEqual([path]);
     expect(parseFrontmatter(github.raw(path, pull.head.sha)!).frontmatter.seo).toEqual({
-      title: 'Updated SEO title', description: 'Updated SEO description',
+      title, description: title,
     });
 
     await expect(page.getByRole('button', { name: /ステータス.*下書き/ })).toBeVisible();
@@ -980,6 +954,52 @@ for (const [index, lang] of ['ja', 'en'].entries()) {
       .toBe('Updated one-language news');
     expect(github.pulls).toHaveLength(1);
   });
+
+  test(`labels and rejects incomplete ${lang} news fields before writing to GitHub`, async ({ cms: { page, github } }) => {
+    await signIn(page);
+    await page.getByTestId('posts').click();
+    await page.getByRole('link', { name: /ニュース.*エントリを作成/ }).click();
+    const language = lang === 'ja' ? '日本語' : '英語';
+    const seoTitle = page.getByLabel('SEO タイトル (条件付き必須)', { exact: true }).nth(index);
+    const seoDescription = page.getByLabel('SEO 説明 (条件付き必須)', { exact: true }).nth(index);
+    const body = page.getByLabel(/^本文（/).nth(index);
+    const saveButton = page.getByRole('button', { name: '保存', exact: true });
+    const validation = page.getByRole('alert').filter({ hasText: language }).last();
+    await page.getByLabel(/URL スラッグ/).first().fill('isolated-incomplete-fields');
+    await page.getByLabel(/^タイトル/).nth(index).fill('One-language news');
+    await page.getByLabel(/^概要/).nth(index).fill('Fixture excerpt');
+    await body.fill('Fixture body');
+
+    if (lang === 'ja') {
+      await seoTitle.evaluate(input => input.scrollIntoView({ block: 'center' }));
+      await capture(page, '08-news-seo-desktop');
+      await page.setViewportSize({ width: 390, height: 844 });
+      await seoTitle.scrollIntoViewIfNeeded();
+      const bounds = await seoTitle.boundingBox();
+      expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(390);
+      await expect(seoTitle).toBeInViewport();
+      await capture(page, '09-news-seo-mobile');
+    }
+    await expect(page.getByRole('combobox', { name: /OGP 画像.*任意/ }).nth(index)).toBeVisible();
+    await expect(seoTitle).toBeEmpty();
+    await expect(seoDescription).toBeEmpty();
+    await saveButton.click();
+    await expect(validation).toContainText(/SEO タイトル.*SEO 説明.*必須項目です/);
+    expect(github.writes).toHaveLength(0);
+
+    await seoTitle.fill('Fixture SEO title');
+    await saveButton.click();
+    await expect(validation).toContainText('SEO 説明：必須項目です');
+    await expect(validation).not.toContainText('SEO タイトル・SEO 説明');
+    expect(github.writes).toHaveLength(0);
+
+    await seoDescription.fill('Fixture SEO description');
+    await body.fill('');
+    await saveButton.click();
+    await expect(validation).toContainText('本文は必須です');
+    expect(github.writes).toHaveLength(0);
+  });
+
 }
 
 test('rejects missing approval before saving and rejects invalid saved links and game references in preview', async ({
