@@ -53,19 +53,40 @@ for (const lang of ['ja', 'en'] as const) {
     await expect(cta).toHaveAttribute('href', `/${lang}/news/`);
     await expect(hero.getByText(/実際のゲーム画面|actual gameplay/).first()).toBeVisible();
 
-    const title = (await hero.locator('h1').boundingBox())!;
-    const desktop = (await button.boundingBox())!;
+    // Each viewport is measured in one synchronous layout snapshot so scroll
+    // anchoring or responsive reflow cannot shift the coordinate system between reads.
+    const measure = () => hero.evaluate((node, href) => {
+      const rect = (selector: string) => {
+        const { x, y, width, height } = node.querySelector(selector)!.getBoundingClientRect();
+        return { x, y, width, height };
+      };
+      return {
+        title: rect('h1'),
+        trailer: rect('button[data-trailer-open]'),
+        summary: rect('.intro-copy'),
+        cta: rect(`.game-hero-actions a[href="${href}"]`),
+        scrollWidth: document.documentElement.scrollWidth,
+      };
+    }, `/${lang}/news/`);
+    const desktopLayout = await measure();
+    const { title, trailer: desktop } = desktopLayout;
+    expect(title.width).toBeGreaterThan(0);
+    expect(title.height).toBeGreaterThan(0);
     expect(desktop.x).toBeGreaterThanOrEqual(title.x + title.width);
     expect(desktop.y).toBeLessThan(title.y + title.height);
     expect(desktop.width / desktop.height).toBeCloseTo(16 / 9, 2);
 
     await page.setViewportSize({ width: 390, height: 844 });
-    const mobile = (await button.boundingBox())!;
-    const summary = (await hero.locator('.intro-copy').boundingBox())!;
+    const mobileLayout = await measure();
+    const { trailer: mobile, summary, cta: action } = mobileLayout;
+    expect(summary.width).toBeGreaterThan(0);
+    expect(summary.height).toBeGreaterThan(0);
+    expect(action.width).toBeGreaterThan(0);
+    expect(action.height).toBeGreaterThan(0);
     expect(mobile.y).toBeGreaterThanOrEqual(summary.y + summary.height);
-    expect((await cta.boundingBox())!.y).toBeGreaterThanOrEqual(mobile.y + mobile.height);
+    expect(action.y).toBeGreaterThanOrEqual(mobile.y + mobile.height);
     expect(mobile.width / mobile.height).toBeCloseTo(16 / 9, 2);
-    expect(await page.locator('html').evaluate((html) => html.scrollWidth)).toBe(390);
+    expect(mobileLayout.scrollWidth).toBe(390);
 
     const dialog = page.getByRole('dialog');
     const video = page.locator('video');
