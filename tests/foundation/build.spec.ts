@@ -24,6 +24,8 @@ test('W7-D01/D02/D05/D09 builds an article and its untranslated route, and refus
         cp(join(root, path), join(temp, path), { recursive: true })),
       linkFixturePackages(root, temp),
     ]);
+    // Explicitly exercise missing legal pages even after the real site is published.
+    await rm(join(temp, 'src/content/legal'), { recursive: true, force: true });
     const posts = join(temp, 'src/content/posts/en');
     await mkdir(posts, { recursive: true });
     const path = join(posts, 'preview-article.md');
