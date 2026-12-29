@@ -5,7 +5,7 @@ webApprovalRef: WEB-013-PREP01-APP01
 title: "Privacy Policy"
 revisedDate: "2026-12-29"
 seo:
-  title: "Privacy Policy | LATEED GAMES"
+  title: "Privacy Policy"
   description: "Learn how the LATEED GAMES official website handles access logs, language preferences and information provided in inquiries."
 ---
 
