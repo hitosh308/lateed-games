@@ -43,6 +43,12 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version-file: .nvmrc
+      - name: Enable PHP ZIP support when missing
+        run: |
+          if ! php --ri zip > /dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y "php$(php -r 'echo PHP_MAJOR_VERSION . "." . PHP_MINOR_VERSION;')-zip"
+          fi
       - name: Build and verify the approved static release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -50,6 +56,13 @@ jobs:
           node cms-production/build-release.mjs --approved-sha "$APPROVED_SHA" "$RUNNER_TEMP/static-build"
           mkdir "$RUNNER_TEMP/static-publication"
           node cms-production/package-static-release.mjs pack "$RUNNER_TEMP/static-build/site" "$APPROVED_SHA" "$RUNNER_TEMP/static-publication"
+          bundle="$RUNNER_TEMP/static-publication"
+          metadata_hash=$(jq -er '.metadataSha256' "$bundle/publication.json")
+          php -r '
+            require "cms-production/pull-release.php";
+            unpackPublication($argv[1], $argv[2]);
+            verifyRelease($argv[2], $argv[3], $argv[4]);
+          ' "$bundle/lateed-static.zip" "$RUNNER_TEMP/verified-zip" "$APPROVED_SHA" "$metadata_hash"
       - uses: actions/upload-artifact@v7
         with:
           name: verified-static-publication

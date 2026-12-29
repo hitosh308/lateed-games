@@ -38,6 +38,12 @@ jobs:
       - run: npm ci --prefix cms-prototype
       - run: npm run check
       - run: npm run build
+      - name: Enable PHP ZIP support when missing
+        run: |
+          if ! php --ri zip > /dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y "php$(php -r 'echo PHP_MAJOR_VERSION . "." . PHP_MINOR_VERSION;')-zip"
+          fi
       - name: Verify PHP and isolated release deployment
         run: |
           php --version
