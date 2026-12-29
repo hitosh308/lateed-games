@@ -839,7 +839,13 @@ test('saves FAQ JSON and edits the existing privacy policy in both languages', a
 
   await expect(page.getByRole('button', { name: /ステータス.*下書き/ })).toBeVisible();
   const firstFaqCommit = faq.head.sha;
-  await page.getByLabel('English (必須)', { exact: true }).nth(1).fill('Updated FAQ answer');
+  const answer = page.getByLabel('English (必須)', { exact: true }).nth(1);
+  if (!(await answer.isVisible())) {
+    const summary = page.getByText('isolated-faq · 質問', { exact: true });
+    await summary.locator('xpath=preceding-sibling::*[1]').getByRole('button').first().click();
+  }
+  await expect(answer).toBeVisible();
+  await answer.fill('Updated FAQ answer');
   await page.getByRole('button', { name: '保存', exact: true }).click();
   await expect.poll(() => faq.head.sha).not.toBe(firstFaqCommit);
   expect(github.files(faq.head.sha)).toEqual(['src/content/support/faq.json']);
