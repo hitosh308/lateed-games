@@ -584,6 +584,14 @@ test('creates bilingual news and moves its PR to review', async ({ cms: { page, 
   expect(ja!.title).toBe('日本語のお知らせ');
   expect(postShared.strip().parse(en)).toEqual(postShared.strip().parse(ja));
 
+  const previous = pull.head.sha;
+  await page.getByLabel(/^本文（/).first().fill('## お知らせ\n\n更新した本文です。');
+  await page.getByLabel(/^本文（/).last().fill('## News\n\nThe updated article body.');
+  await page.getByRole('button', { name: '保存', exact: true }).click();
+  await expect.poll(() => pull.head.sha).not.toBe(previous);
+  expect(github.pulls).toHaveLength(1);
+  expect(github.files(pull.head.sha)).toEqual(paths);
+
   await page.getByRole('button', { name: /ステータス|状態/ }).click();
   await page.getByText('レビュー中', { exact: true }).click();
   await expect.poll(() => pull.labels).toEqual([{ name: 'decap-cms/pending_review' }]);
@@ -595,7 +603,7 @@ test('creates bilingual news and moves its PR to review', async ({ cms: { page, 
   await preview.apply(github, pull.head.sha);
   await preview.build();
   expect(await preview.page('ja/news/isolated-news')).toContain('日本語のお知らせ');
-  expect(await preview.page('en/news/isolated-news')).toContain('The article body.');
+  expect(await preview.page('en/news/isolated-news')).toContain('The updated article body.');
 });
 
 async function fillLocalized(page: Page, index: number, title: string) {
@@ -678,6 +686,65 @@ test('rejects invalid and duplicate slugs and preserves unedited game fields', a
   expect(await preview.page('ja/games/isolated-game')).toContain('作品の日本語');
 });
 
+test('saves a contact-only edit from main without writing media', async ({ cms: { page, github }, preview }) => {
+  const path = 'src/content/settings/site.json';
+  const initial = settingsSchema.parse(JSON.parse(github.raw(path)!));
+  await signIn(page);
+  await page.getByTestId('settings').click();
+  await page.locator('a[href="#/collections/settings/entries/site"]').click();
+  const email = page.getByLabel(/^メールアドレス/);
+  expect(initial.contact.state).toBe('available');
+  await expect(email).toHaveValue(initial.contact.state === 'available' ? initial.contact.email : '');
+  await email.fill('contact@example.invalid');
+
+  const pull = await save(page, github, 'settings', 'site');
+  expect(github.files(pull.head.sha)).toEqual([path]);
+  expect(JSON.parse(github.raw(path, pull.head.sha)!)).toEqual({
+    ...initial,
+    contact: { ...initial.contact, email: 'contact@example.invalid' },
+  });
+
+  await preview.apply(github, pull.head.sha);
+  await preview.build();
+  expect(await preview.page('ja/support')).toContain('mailto:contact@example.invalid');
+});
+
+test('rejects saving over unapproved media on an existing workflow branch', async ({ cms: { page, github } }) => {
+  await signIn(page);
+  await page.getByTestId('settings').click();
+  await page.locator('a[href="#/collections/settings/entries/site"]').click();
+  const email = page.getByLabel(/^メールアドレス/);
+  await email.fill('first@example.invalid');
+  const pull = await save(page, github, 'settings', 'site');
+  await expect(page.getByRole('button', { name: /ステータス.*下書き/ })).toBeVisible();
+
+  // Simulate an out-of-band binary change after the editor has already opened.
+  const mediaPath = 'public/media/isolated-unapproved.png';
+  const png = await readFile(new URL('../../public/media/brand/brand-logo-ivory.png', import.meta.url));
+  github.addFileToDraft(pull, mediaPath, png);
+  const head = pull.head.sha;
+  const writes = github.writes.length;
+  await email.fill('second@example.invalid');
+  await page.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: '素材の変更・削除は Git PR で行ってください。' })).toBeVisible();
+  expect(github.writes.slice(writes)).toEqual(['POST ' + repository + '/git/blobs']);
+  expect(pull.head.sha).toBe(head);
+  expect(github.files(head)).toEqual([mediaPath, 'src/content/settings/site.json']);
+
+  // Reopening hydrates the branch's media as draft assets. Reject before any write.
+  page.once('dialog', dialog => dialog.accept());
+  await page.getByRole('link', { name: /サイト設定・問い合わせ先.*エントリを作成中/ }).click();
+  await page.getByRole('link', { name: 'ワークフロー' }).click();
+  await page.locator('a[href="#/collections/settings/entries/site?ref=workflow"]').click();
+  await expect(email).toHaveValue('first@example.invalid');
+  await email.fill('third@example.invalid');
+  const reopenWrites = github.writes.length;
+  await page.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: '素材のアップロードは Git PR で行ってください。' })).toBeVisible();
+  expect(github.writes).toHaveLength(reopenWrites);
+  expect(pull.head.sha).toBe(head);
+});
+
 test('saves site and contact JSON and rejects an invalid contact state', async ({ cms: { page, github }, preview }) => {
   await signIn(page);
   await page.getByTestId('settings').click();
@@ -685,6 +752,8 @@ test('saves site and contact JSON and rejects an invalid contact state', async (
     .and(page.locator('a[href="#/collections/settings/entries/site"]')).click();
   await page.getByLabel('日本語', { exact: true }).first().fill('日本語の紹介');
   await page.getByLabel('English', { exact: true }).first().fill('English introduction');
+  await page.getByRole('combobox', { name: /掲載状態/ }).click();
+  await page.getByRole('option', { name: 'preparing' }).click();
   await page.getByLabel(/^メールアドレス/).fill('owner@example.invalid');
   await page.getByRole('button', { name: '保存', exact: true }).click();
   await expect(page.getByText(/Unrecognized key/)).toBeVisible();
@@ -695,6 +764,7 @@ test('saves site and contact JSON and rejects an invalid contact state', async (
   await capture(page, '04-site-contact');
   const pull = await save(page, github, 'settings', 'site');
   const path = 'src/content/settings/site.json';
+  expect(github.files(pull.head.sha)).toEqual([path]);
   const result = settingsSchema.parse(JSON.parse(github.raw(path, pull.head.sha)!));
   expect(result).toEqual({
     ...JSON.parse(github.raw(path)!),
@@ -708,7 +778,7 @@ test('saves site and contact JSON and rejects an invalid contact state', async (
   expect(await preview.page('en/support')).toContain('mailto:owner@example.invalid');
 });
 
-test('saves FAQ JSON and creates privacy at the fixed bilingual filenames', async ({ cms: { page, github }, preview }) => {
+test('saves FAQ JSON and edits the existing privacy policy in both languages', async ({ cms: { page, github }, preview }) => {
   await signIn(page);
   await page.getByTestId('faq').click();
   await page.getByRole('link', { name: 'FAQ 一覧' }).click();
@@ -721,25 +791,28 @@ test('saves FAQ JSON and creates privacy at the fixed bilingual filenames', asyn
   await page.getByLabel('English', { exact: true }).nth(1).fill('Answer');
   await capture(page, '05-faq');
   const faq = await save(page, github, 'faq', 'faq');
+  expect(github.files(faq.head.sha)).toEqual(['src/content/support/faq.json']);
   const result = faqSchema.parse(JSON.parse(github.raw('src/content/support/faq.json', faq.head.sha)!));
   expect(result.items[0]).toMatchObject({ id: 'isolated-faq', question: { ja: '質問', en: 'Question' }, answer: { ja: '回答', en: 'Answer' } });
 
   await page.getByRole('link', { name: /FAQ.*エントリを作成中/ }).click();
   await page.getByTestId('legal').click();
-  await page.getByRole('link', { name: /プライバシーポリシー.*エントリを作成/ }).click();
+  await page.locator('a[href="#/collections/legal/entries/privacy"]').click();
+  const files = ['en', 'ja'].map(lang => `src/content/legal/${lang}/privacy.md`);
   for (const [index, title] of ['プライバシー', 'Privacy'].entries()) {
-    await fillLocalized(page, index, title);
-    await page.getByLabel(/^改定日（/).nth(index).fill('2026-01-01');
-    await page.getByRole('combobox', { name: '公開候補', exact: true }).nth(index).click();
-    await page.getByRole('option', { name: 'ready', exact: true }).click();
-    await page.getByLabel(/^Web 承認番号/).nth(index).fill('ISOLATED-APPROVAL');
+    const body = page.getByLabel(/^本文（/).nth(index);
+    await expect(body).not.toBeEmpty();
+    await body.fill((await body.inputValue()) + `\n## ${title}\n\n${title}\n`);
   }
   await capture(page, '06-privacy');
   const legal = await save(page, github, 'legal', 'privacy');
-  const files = ['en', 'ja'].map(lang => `src/content/legal/${lang}/privacy.md`);
   expect(github.files(legal.head.sha)).toEqual(files);
-  expect(files.map(path => legalSchema.parse(parseFrontmatter(github.raw(path, legal.head.sha)!).frontmatter).title))
-    .toEqual(['Privacy', 'プライバシー']);
+  for (const path of files) {
+    const saved = parseFrontmatter(github.raw(path, legal.head.sha)!);
+    const original = parseFrontmatter(github.raw(path)!);
+    expect(legalSchema.parse(saved.frontmatter)).toEqual(legalSchema.parse(original.frontmatter));
+    expect(saved.content).toContain(original.content.trim());
+  }
 
   await preview.apply(github, faq.head.sha, legal.head.sha);
   await preview.build();
@@ -767,11 +840,21 @@ test('only edits text in the approved media registry and exposes no upload contr
   await expect(page.getByText(/Decorative alt must be empty in both languages/)).toBeVisible();
   expect(github.writes).toEqual([]);
   await page.getByLabel(/^英語の代替テキスト/).first().fill('Logo');
+  const path = 'src/content/media/registry.json';
+  const initial = mediaSchema.parse(JSON.parse(github.raw(path)!));
+  const rawRegistry = 'https://raw.githubusercontent.com' + rawPrefix + path;
+  // A stale editor must not re-register an item removed from main.
+  await page.route(rawRegistry, route => route.fulfill({
+    json: { ...initial, items: initial.items.slice(1) }, headers: { 'Access-Control-Allow-Origin': origin },
+  }));
+  await page.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: '説明文と代替テキストのみ更新できます。' })).toBeVisible();
+  expect(github.writes).toEqual([]);
+  await page.unroute(rawRegistry);
+
   await capture(page, '07-approved-media');
   const pull = await save(page, github, 'media', 'registry');
-  const path = 'src/content/media/registry.json';
   expect(github.files(pull.head.sha)).toEqual([path]);
-  const initial = mediaSchema.parse(JSON.parse(github.raw(path)!));
   initial.items[0]!.caption = { ja: 'ロゴのキャプション', en: 'Logo caption' };
   initial.items[0]!.alt = { ja: 'ロゴ', en: 'Logo' };
   expect(mediaSchema.parse(JSON.parse(github.raw(path, pull.head.sha)!))).toEqual(initial);

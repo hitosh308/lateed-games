@@ -195,7 +195,12 @@ function registerEditor(CMS, h) {
   CMS.registerEventListener({
     name: 'preSave',
     handler: async ({ entry }) => {
-      if (entry.get('mediaFiles')?.size) throw new Error('素材のアップロードは Git PR で行ってください。');
+      // Decap also puts read-only GitHub tree results in mediaFiles for file collections.
+      // Only draft records produce upload assets. Reject file/URL payloads defensively as well.
+      const mediaFiles = entry.get('mediaFiles');
+      if (mediaFiles?.some(file => file.get('draft') || file.has('file') || file.has('url'))) {
+        throw new Error('素材のアップロードは Git PR で行ってください。');
+      }
       const collection = entry.get('collection');
       const data = entry.get('data').toJS();
       return Object.hasOwn(markdownSchemas, collection)

@@ -56,6 +56,12 @@ const entryTitle = 'return o||"title"===i?o:r.getIn(y_("title"))';
 const titleWithEnglishFallback = 'return (o||"title"===i?o:r.getIn(y_("title"))) || (e.get("name")==="posts"?t.getIn(["i18n","en","data","title"]):void 0)';
 const workflowBranch = 'async createBranchAndPullRequest(e,t,n){return await this.createBranch(e,t),this.createPR(n,e)}';
 const createWorkflowRef = 'async createBranchAndPullRequest(e,t,n){return await this.createRef("heads",e,t),this.createPR(n,e)}';
+const removeUntrackedMedia = 'o=await Promise.all((t||[]).map(e=>this.diffFromFile(e))),s=[];for(const e of o.filter(e=>e.binary))n.some(t=>t.path===e.path)||s.push({path:e.path,sha:null});const l=await this.rebaseBranch(i),u=s.concat(e),c=await this.updateTree(l.sha,u,i,a)';
+const rejectUntrackedMedia = `o=await Promise.all((t||[]).map(e=>this.diffFromFile(e)));
+if(o.some(diff=>diff.binary&&!e.some(file=>file.path===diff.path))){
+  throw new Error("素材の変更・削除は Git PR で行ってください。");
+}
+const l=await this.rebaseBranch(i),c=await this.updateTree(l.sha,e,i,a)`;
 const workflowFailure = 'case Kv:return e.setIn(["entities",`${t.payload.collection}.${t.payload.slug}`,"isPersisting"],!1);';
 const clearWorkflowPlaceholder = `case Kv:{
   const path=["entities",t.payload.collection+"."+t.payload.slug];
@@ -71,7 +77,7 @@ export async function stageCms(destination) {
     createHash('sha256').update(bundle).digest('hex') !== decapIntegrity
     || [
       localAuth, handshakeStart, handshake, acknowledgeOnce, reply, workflowFailure, localeSerialization, localeFallback,
-      collectionLocaleFilter, entryTitle, workflowBranch,
+      collectionLocaleFilter, entryTitle, workflowBranch, removeUntrackedMedia,
     ].some(fragment => source.split(fragment).length !== 2)
   ) {
     throw new Error('Expected the reviewed Decap 3.20.0 distribution and patch locations.');
@@ -121,13 +127,15 @@ export async function stageCms(destination) {
   // A failed first save must not leave a placeholder mistaken for a remote workflow branch.
   // List, label and edit single-language news without creating an empty translation.
   // A new workflow PR must claim a fresh ref atomically, even after a successful slug check.
+  // A save must never delete binary files that appeared on the PR after the editor opened.
   await writeFile(join(outputVendor, 'decap-cms.js'), productionBundle
     .replace(workflowFailure, clearWorkflowPlaceholder)
     .replace(localeFallback, singleLanguagePost)
     .replace(localeSerialization, omitEmptyLocale)
     .replace(collectionLocaleFilter, listBothPostLocales)
     .replace(entryTitle, titleWithEnglishFallback)
-    .replace(workflowBranch, createWorkflowRef));
+    .replace(workflowBranch, createWorkflowRef)
+    .replace(removeUntrackedMedia, rejectUntrackedMedia));
   for (const file of await readdir(vendor)) {
     if (/^(?:\d+\.decap-cms\.js(?:\.LICENSE\.txt)?|decap-cms\.js\.LICENSE\.txt|[a-f0-9]+\.wasm)$/.test(file)) {
       await copyFile(join(vendor, file), join(outputVendor, file));
