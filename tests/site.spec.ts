@@ -1,3 +1,4 @@
+import { createSatteriMarkdownProcessor } from '@astrojs/markdown-satteri';
 import { sourceGames, sourceSettings } from './fixtures/site-source.ts';
 import { access, readFile } from 'node:fs/promises';
 import { parseFrontmatter } from 'astro/markdown';
@@ -130,9 +131,14 @@ test('visitors can choose Japanese and switch the game page to English on mobile
 
   await page.getByRole('link', { name: 'English' }).click();
   await expect(page).toHaveURL(new RegExp(`/en/games/${featured.slug}/$`));
-  const english = sourceGames('en').find(({ slug }) => slug === featured.slug)!.game;
-  await expect(page.locator('.game-hero .intro-copy')).toHaveText(english.summary);
-  await expect(page.locator('.prose-body')).not.toBeEmpty();
+  const english = sourceGames('en').find(({ slug }) => slug === featured.slug)!;
+  await expect(page.locator('.game-hero .intro-copy')).toHaveText(english.game.summary);
+  const renderer = await createSatteriMarkdownProcessor({ syntaxHighlight: false });
+  const expected = await renderer.render(english.body);
+  const expectedStory = await page.evaluate((html) =>
+    new DOMParser().parseFromString(html, 'text/html').body.textContent, expected.code);
+  await expect(page.locator('.prose-body')).toHaveText(expectedStory);
+
   await expect(page.getByRole('heading', { level: 1 })).toHaveCSS('font-size', '30px');
   expect(await page.locator('html').evaluate((element) => element.scrollWidth)).toBe(390);
 });
