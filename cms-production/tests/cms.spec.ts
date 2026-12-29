@@ -602,11 +602,14 @@ test('creates bilingual news and moves its PR to review', async ({ cms: { page, 
   expect(ja!.title).toBe('日本語のお知らせ');
   expect(postShared.strip().parse(en)).toEqual(postShared.strip().parse(ja));
 
+  await expect(page.getByRole('button', { name: /ステータス.*下書き/ })).toBeVisible();
   const previous = pull.head.sha;
   await page.getByLabel(/^本文（/).first().fill('## お知らせ\n\n更新した本文です。');
   await page.getByLabel(/^本文（/).last().fill('## News\n\nThe updated article body.');
   await page.getByRole('button', { name: '保存', exact: true }).click();
-  await expect.poll(() => pull.head.sha).not.toBe(previous);
+  await expect.poll(() => pull.head.sha).not.toBe(previous).catch(async error => {
+    throw new Error(`${error.message}\nGitHub requests: ${github.apiCalls.join(', ')}\n${await page.locator('body').innerText()}`);
+  });
   expect(github.pulls).toHaveLength(1);
   expect(github.files(pull.head.sha)).toEqual(paths);
 

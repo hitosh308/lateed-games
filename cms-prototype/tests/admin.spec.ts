@@ -133,7 +133,13 @@ test('creates, updates, reviews, publishes and deletes a bilingual Markdown entr
   await expect(status).toHaveText('ステータス: レビュー中');
   expect(git(cms.repo, 'rev-parse', 'main')).toBe(main);
   await page.goto(new URL('#/workflow', cms.url).href);
+  const workflow = page.waitForResponse(response => {
+    const request = response.request();
+    return new URL(response.url()).pathname === '/api/v1' && request.method() === 'POST'
+      && request.postDataJSON()?.action === 'unpublishedEntries';
+  });
   await page.reload();
+  expect((await workflow).ok()).toBe(true);
   await expect(page.getByText('CMS test article', { exact: true })).toBeVisible();
   await capture(page, 'workflow.png');
 
