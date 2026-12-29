@@ -37,7 +37,7 @@
    rsync --version
    ```
 
-   PHP CLI は 8.2 以上。SSH と CRON の両方で同じ `php` と `rsync` を参照する。外向き HTTPS の到達先は `api.github.com`、`github.com`、`release-assets.githubusercontent.com`。設置したツール、ログ、成果物ディレクトリは、別 vhost や Alias からも公開されないことを確認する。
+   PHP CLI は 8.2 以上。SSH と CRON の両方で同じ `php` と `rsync` を参照する。外向き HTTPS の到達先は `api.github.com`、`github.com`、`release-assets.githubusercontent.com`、`lateed-games.com`。さくら上の PHP CLI から公開ドメインの TLS 証明書を検証できることも確認する。設置したツール、ログ、成果物ディレクトリは、別 vhost や Alias からも公開されないことを確認する。
 3. 初回公開対象とバックアップを確認してから手動で最初の poll を流し、ログと公開版を確認する。セットアップ直後は pull が停止している。 `--pull-resume` と poll は既存の **Latest** が有効な署名付き公開版なら配備するため、本番配備の承認後に実行する。
 
    ```sh
@@ -46,7 +46,7 @@
    php "$TOOLS/pull-release.php" >> "$TOOLS/pull.log" 2>&1
    ```
 
-4. 初回受入後、さくらのコントロールパネルで CRON を 5 分間隔（分欄は `*/5`）に設定する。下記の `/home/ACCOUNT` と PATH は実環境に合わせる。 `.deploy-history` と `pull.log` を公開領域外に保持し、ログ容量を確認して保管期限に応じてローテートする。前回の成功版ディレクトリは切戻しのために残す。 [さくらの CRON 設定](https://help.sakura.ad.jp/rs/2242/)
+4. ログの `File deployment verified` と `Public HTTPS verified`、および初回受入を確認してから、さくらのコントロールパネルで CRON を 5 分間隔（分欄は `*/5`）に設定する。下記の `/home/ACCOUNT` と PATH は実環境に合わせる。 `.deploy-history` と `pull.log` を公開領域外に保持し、ログ容量を確認して保管期限に応じてローテートする。前回の成功版ディレクトリは切戻しのために残す。 [さくらの CRON 設定](https://help.sakura.ad.jp/rs/2242/)
 
    ```sh
    umask 077; export HOME=/home/ACCOUNT PATH=/usr/local/bin:/usr/bin:/bin; php "$HOME/lateed-games-tools/pull-release.php" >> "$HOME/lateed-games-tools/pull.log" 2>&1
@@ -56,8 +56,14 @@
 
 1. オーナーが `main` の差分と最新コミットの **push** CI 成功を確認し、完全 SHA を控える。Actions → **Publish static site** → **Run workflow** で Branch を `main` にし、`approved_sha` に SHA を入力する。コミットによって正式ビルドの公開条件を満たせない場合は、既存の公開ゲートで停止する。
 2. Actions の `build` と `publish` の成功を確認する。ワークフローは検証済み ZIP を draft に登録し、digest を照合してから不変 Release として公開する。公開中に `main` が進んだ場合は対象を確認し、新しい dispatch からやり直す。途中で失敗した draft やタグは、対象番号と同じ SHA で未公開と確認できたものだけを、必要に応じて整理する。
-3. 次回の CRON 実行後に `https://lateed-games.com/release.json` の `sha` を照合し、 [WEB-012 の HTTPS 受入確認](WEB-012-owner.md#3-https-で受入確認する) を行う。さくら側では署名、Release の不変性、固定タグのコミット、ZIP、マニフェスト、全ファイルのハッシュを検査する。配備成功の SHA とメタデータハッシュは `.deploy-history` に記録される。
-4. 自動配備に使うポインターはこのリポジトリの **Latest Release**。別用途の Release は Latest に指定しない。CRON の間に複数の公開指示が完了したときは、その時点の Latest だけが配備対象になる。ネットワーク異常、API 制限、検証エラーは `pull.log` に出る。変更がないときは Release 情報を照会して終了する。
+3. 次回の CRON 実行後、`pull.log` で承認 SHA の `File deployment verified` と `Public HTTPS verified` を確認する。前者はローカルファイルの照合と `.deploy-history` の記録が済んだ状態。後者は `https://lateed-games.com/release.json` の HTTP 200、JSON 内の `sha`、レスポンス全体の SHA-256、および `/ja/` と `/en/` の HTTP 200 が確認できた状態。初回導入後や配信構成を変更したときは [WEB-012 の HTTPS 受入確認](WEB-012-owner.md#3-https-で受入確認する) も行う。
+4. 自動配備に使うポインターはこのリポジトリの **Latest Release**。別用途の Release は Latest に指定しない。CRON の間に複数の公開指示が完了したときは、その時点の Latest だけが配備対象になる。ネットワーク異常、API 制限、成果物・HTTPS 照合のエラーは `pull.log` に出る。変更がないときは Release 情報を照会して終了する。
+
+### 同じ SHA を再公開する場合
+
+- 同じ公開番号は処理済みとして終了する。同じ SHA とメタデータハッシュを新しい公開番号で指示し、対象が現在の公開版なら、既存ファイルのまま HTTPS を確認する。ログには `File deployment already current` と `Public HTTPS verified` が出る。
+- 切戻し済みの SHA を再配備するには、対象が `main` の先頭であることを確認し、新しい公開操作を行う。メタデータハッシュが既存の成果物と同じなら、検証済みのステージングを再利用し、今回の成功を履歴に追記する。
+- 同じ SHA のメタデータハッシュが、ステージング済み成果物または配備履歴の値と異なると、配備前に停止する。ログの `Release metadata conflict` または `Existing staged release … was preserved` を確認する。履歴行を編集したり、既存の成果物を新しい ZIP で置き換えたりせず、承認 SHA、CI URL、`release.json` とビルド出力の差分を確認する。既存成果物が欠損している場合は、記録済みの SHA とメタデータハッシュで `verify-release.php` が通るバックアップを復元する。異なる内容を公開する場合は、新しい `main` コミットの承認と CI 成功を経て公開する。
 
 ## 停止、復旧、切戻し
 
@@ -68,7 +74,17 @@ tail -n 30 "$HOME/lateed-games-tools/pull.log"
 tail -n 5 "$HOME/lateed-games-releases/.deploy-history"
 ```
 
-- 通信・照合エラーは配備前に停止する。現行版の SHA とログを確認する。通信復旧後は次の poll で再確認する。照合不一致は承認 SHA と Release を調べ、必要なら修正後に新しい公開操作を行う。
+- GitHub への通信エラーや成果物照合エラーは配備前に停止する。現行版の SHA とログを確認する。通信復旧後は次の poll で再確認する。照合不一致は承認 SHA と Release を調べ、必要なら修正後に新しい公開操作を行う。
+- `File deployment verified` の後に `Public HTTPS check failed` が出た場合は、ファイル配備が成功した状態で自動 pull を停止する。自動切戻しは行わない。 `.https-pending` が残る間は再開できない。ログに出たパスと HTTP ステータス、TLS・通信、キャッシュ、公開版を調べる。修復後は次を実行する。これは最後に成功したファイル配備の SHA とハッシュを使った HTTPS 確認で、ファイルを再配備しない。切戻した場合も、切戻し後の版を同じコマンドで確認できる。
+
+  ```sh
+  TOOLS="$HOME/lateed-games-tools"
+  sh "$TOOLS/deploy-static.sh" --pull-pause
+  php "$TOOLS/pull-release.php" --verify-https >> "$TOOLS/pull.log" 2>&1
+  tail -n 10 "$TOOLS/pull.log"
+  ```
+
+  `Public HTTPS verified` が出ると `.https-pending` が解消する。Latest の SHA と意図を確認してから、オーナーが `--pull-resume` を実行する。ファイル配備が中断している場合は、先に次項の復旧を行う。
 - `.deploy-pending` は配備途中のエラーや中断を示す。管理対象を順に更新する方式のため、失敗時は部分反映があり得る。続く poll は中断記録を見て停止する。 `--pull-pause` がロックで拒否されたときは、CRON を止め、実行中の配備が完了してから再実行する。強制終了で `.deploy-lock` が残った場合は、配備プロセスと rsync が終了したことを確認した上でロックディレクトリだけを除去する。 `.pull-lock` は flock 用に常設する。
 - 配備中断時の復旧対象は履歴の最新成功版。完了した配備を切り戻す対象は直前の成功版。実行する操作と SHA を dry-run で照合する。
 
@@ -77,7 +93,7 @@ tail -n 5 "$HOME/lateed-games-releases/.deploy-history"
   sh "$DEPLOY" --rollback
   ```
 
-- 履歴に復旧先がない初回は、CRON を停止した状態で [WEB-012 のバックアップ復元](WEB-012-owner.md#4-配備を切り戻す) を使う。復元前から存在した管理対象のみ復元する。バックアップ復元によって履歴・中断記録を退避する場合も、消費済み公開番号の `.pull-attempted` は維持する。
-- 切戻しと手動配備は自動 pull を停止する。復旧後、公開 SHA と HTTPS を確認する。新規の Latest が意図した版であることをオーナーが確認してから `sh "$DEPLOY" --pull-resume` で再開する。配備に着手済みの公開番号と、それより古い番号は再開後も配備対象外。切り戻した版を改めて出すには、新しい承認と dispatch が必要。
+- 履歴に復旧先がない初回は、CRON を停止した状態で [WEB-012 のバックアップ復元](WEB-012-owner.md#4-配備を切り戻す) を使う。復元前から存在した管理対象のみ復元する。バックアップ復元によって履歴・中断記録を退避する場合も、消費済み公開番号の `.pull-attempted` は維持する。履歴がなく `--verify-https` の照合先がない場合は、復元した内容を WEB-012 の HTTPS 受入で確認し、オーナー承認後に中断・HTTPS 確認マーカーを監査用に退避する。
+- 切戻しと手動配備は自動 pull を停止する。復旧後、`--verify-https` で公開 SHA と HTTPS を確認する。新規の Latest が意図した版であることをオーナーが確認してから `sh "$DEPLOY" --pull-resume` で再開する。配備に着手済みの公開番号と、それより古い番号は再開後も配備対象外。切り戻した版を改めて出すには、新しい承認と dispatch が必要。
 
 CMS の作業には引き続き [既存の CMS 手順](WEB-012-owner.md#5-cms-zip-を個別に更新切戻しする) を使う。

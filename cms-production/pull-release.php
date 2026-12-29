@@ -7,6 +7,7 @@ require_once __DIR__ . '/verify-release.php';
 const REPOSITORY = 'hitosh308/lateed-games';
 const RELEASE_PREFIX = 'lateed-static-';
 const ZIP_NAME = 'lateed-static.zip';
+const PUBLIC_ORIGIN = 'https://lateed-games.com';
 const API = 'https://api.github.com/repos/' . REPOSITORY;
 const RELEASE_DOWNLOAD = 'https://github.com/' . REPOSITORY . '/releases/download/';
 const MAX_ZIP = 128 * 1024 * 1024;
@@ -20,33 +21,41 @@ function pullLog(string $message): void
     fwrite(STDOUT, gmdate('Y-m-d\TH:i:s\Z') . ' ' . $message . PHP_EOL);
 }
 
+function fetchHttps(string $url, $stream, int $limit, array $headers, int $timeout): array
+{
+    $used = 0;
+    $curl = curl_init($url);
+    curl_setopt_array($curl, [
+        CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
+        CURLOPT_SSL_VERIFYPEER => true,
+        CURLOPT_SSL_VERIFYHOST => 2,
+        CURLOPT_ENCODING => '',
+        CURLOPT_USERAGENT => 'lateed-games-release-pull/1',
+        CURLOPT_HTTPHEADER => $headers,
+        CURLOPT_CONNECTTIMEOUT => 10,
+        CURLOPT_TIMEOUT => $timeout,
+        CURLOPT_WRITEFUNCTION => static function ($handle, string $chunk) use ($stream, $limit, &$used): int {
+            $used += strlen($chunk);
+            return $used <= $limit ? (int) fwrite($stream, $chunk) : 0;
+        },
+    ]);
+    if (curl_exec($curl) === false) {
+        throw new RuntimeException('HTTPS transfer failed or exceeded its size limit (cURL ' . curl_errno($curl) . ').');
+    }
+    return [curl_getinfo($curl, CURLINFO_RESPONSE_CODE), curl_getinfo($curl, CURLINFO_REDIRECT_URL)];
+}
+
 function readGithub(string $url, $stream, int $limit): int
 {
     // Redirects are expected only for ZIP downloads, to GitHub's release asset CDN.
     $download = str_starts_with($url, RELEASE_DOWNLOAD);
+    $headers = ['Accept: application/vnd.github+json', 'X-GitHub-Api-Version: 2022-11-28'];
     for ($redirects = 0; $redirects <= 2; $redirects++) {
-        $used = 0;
-        $curl = curl_init($url);
-        curl_setopt_array($curl, [
-            CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
-            CURLOPT_USERAGENT => 'lateed-games-release-pull/1',
-            CURLOPT_HTTPHEADER => ['Accept: application/vnd.github+json', 'X-GitHub-Api-Version: 2022-11-28'],
-            CURLOPT_CONNECTTIMEOUT => 10,
-            CURLOPT_TIMEOUT => 60,
-            CURLOPT_WRITEFUNCTION => static function ($handle, string $chunk) use ($stream, $limit, &$used): int {
-                $used += strlen($chunk);
-                return $used <= $limit ? (int) fwrite($stream, $chunk) : 0;
-            },
-        ]);
-        if (curl_exec($curl) === false) {
-            throw new RuntimeException('GitHub transfer failed or exceeded its size limit (cURL ' . curl_errno($curl) . ').');
-        }
-        $status = curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
+        [$status, $url] = fetchHttps($url, $stream, $limit, $headers, 60);
         if ($status < 300 || $status >= 400) {
             return $status;
         }
 
-        $url = curl_getinfo($curl, CURLINFO_REDIRECT_URL);
         if (!$download || !preg_match('~\Ahttps://release-assets\.githubusercontent\.com/~', $url)) {
             throw new RuntimeException('Unexpected GitHub redirect.');
         }
@@ -212,12 +221,151 @@ function removeStaging(string $path): void
     rmdir($path);
 }
 
-function pollRelease(string $home, string $key, callable $fetch): void
+function releaseRoot(string $home): string
 {
     $root = $home . '/lateed-games-releases';
     if (realpath($root) !== $root || !is_dir($root) || (fileperms($root) & 0077) !== 0) {
         throw new RuntimeException('Expected a canonical, private release directory (0700).');
     }
+    return $root;
+}
+
+function withDeployLock(string $root, callable $operation): void
+{
+    $lock = $root . '/.deploy-lock';
+    if (!@mkdir($lock, 0700)) {
+        throw new RuntimeException('Another deployment holds the lock or the lock is unavailable.');
+    }
+    try {
+        clearstatcache();
+        $operation();
+    } finally {
+        rmdir($lock);
+    }
+}
+
+function deploymentHistory(string $root): array
+{
+    $path = $root . '/.deploy-history';
+    if (!pullState($path)) {
+        return [];
+    }
+    $lines = file($path, FILE_IGNORE_NEW_LINES);
+    if ($lines === false) {
+        throw new RuntimeException('Cannot read deployment history.');
+    }
+    $history = [];
+    foreach ($lines as $line) {
+        if (!preg_match('/\A\S+ \S+ ([a-f0-9]{40}) ([a-f0-9]{64})\z/', $line, $match)) {
+            throw new RuntimeException('Invalid deployment history.');
+        }
+        $history[] = [$match[1], $match[2]];
+    }
+    return $history;
+}
+
+function keepStagedRelease(string $root, string $staged, string $sha, string $hash): void
+{
+    withDeployLock($root, static function () use ($root, $staged, $sha, $hash): void {
+        foreach (deploymentHistory($root) as [$recordedSha, $recordedHash]) {
+            if ($recordedSha === $sha && $recordedHash !== $hash) {
+                throw new RuntimeException('Release metadata conflict for ' . $sha . ': history has a different hash.');
+            }
+        }
+        $site = $root . '/' . $sha;
+        if (file_exists($site) || is_link($site)) {
+            // Earlier staged releases must remain available under their original hash.
+            try {
+                verifyRelease($site, $sha, $hash);
+            } catch (Throwable $error) {
+                throw new RuntimeException('Existing staged release ' . $sha . ' was preserved: ' . $error->getMessage());
+            }
+        } elseif (!rename($staged, $site)) {
+            throw new RuntimeException('Cannot install the verified release in staging.');
+        }
+    });
+}
+
+function readPublicSite(string $url, $stream, int $limit): int
+{
+    // Read the fixed origin over TLS without following redirects.
+    [$status] = fetchHttps($url, $stream, $limit, ['Cache-Control: no-cache'], 15);
+    return $status;
+}
+
+function verifyPublicSite(string $sha, string $hash, callable $fetch): void
+{
+    $query = '?release-check=' . $sha . '-' . bin2hex(random_bytes(8));
+    foreach (['/release.json', '/ja/', '/en/'] as $path) {
+        $metadata = $path === '/release.json';
+        $stream = fopen('php://temp', 'w+b');
+        try {
+            try {
+                $status = $fetch(PUBLIC_ORIGIN . $path . $query, $stream, $metadata ? MAX_METADATA : 2 * 1024 * 1024);
+            } catch (Throwable $error) {
+                throw new RuntimeException($path . ': ' . $error->getMessage());
+            }
+            if ($status !== 200) {
+                throw new RuntimeException($path . ' returned HTTP ' . $status . '.');
+            }
+            if ($metadata) {
+                rewind($stream);
+                $contents = stream_get_contents($stream);
+                $json = json_decode($contents, true);
+                if (($json['sha'] ?? null) !== $sha) {
+                    throw new RuntimeException($path . ' does not serve the expected SHA.');
+                }
+                if (!hash_equals($hash, hash('sha256', $contents))) {
+                    throw new RuntimeException($path . ' does not match the expected SHA-256.');
+                }
+            }
+        } finally {
+            fclose($stream);
+        }
+    }
+}
+
+function confirmPublicRelease(string $root, callable $fetch, ?array $expected = null): void
+{
+    withDeployLock($root, static function () use ($root, $fetch, $expected): void {
+        if (pullState($root . '/.deploy-pending')) {
+            throw new RuntimeException('Deployment interrupted. Recover it before checking public HTTPS.');
+        }
+        $pending = $root . '/.https-pending';
+        $hasPending = pullState($pending);
+        $history = deploymentHistory($root);
+        $current = end($history);
+        if ($current === false) {
+            throw new RuntimeException('No recorded file deployment to check over HTTPS.');
+        }
+        if ($expected !== null && ($current !== $expected || !$hasPending)) {
+            throw new RuntimeException('The expected file deployment is no longer pending its HTTPS check.');
+        }
+        [$sha, $hash] = $current;
+        pullLog('Checking public HTTPS: ' . $sha . ' (' . $hash . ')');
+        try {
+            verifyPublicSite($sha, $hash, $fetch);
+        } catch (Throwable $error) {
+            // Do not write or roll back site files on an HTTPS failure.
+            $enabled = $root . '/.pull-enabled';
+            if (pullState($enabled) && !unlink($enabled)) {
+                throw new RuntimeException('Public HTTPS check failed and pull could not be paused: ' . $error->getMessage());
+            }
+            if (!$hasPending && !touch($pending)) {
+                throw new RuntimeException('Public HTTPS check failed and its marker could not be set: ' . $error->getMessage());
+            }
+            throw new RuntimeException('Public HTTPS check failed: ' . $error->getMessage());
+        }
+        if ($hasPending && !unlink($pending)) {
+            throw new RuntimeException('Cannot clear the HTTPS confirmation marker.');
+        }
+        pullLog('Public HTTPS verified: ' . $sha . ' (' . $hash . ') /release.json, /ja/, /en/');
+    });
+}
+
+function pollRelease(string $home, string $key, callable $fetch, callable $fetchPublic): void
+{
+    $root = releaseRoot($home);
     if (!pullState($root . '/.pull-enabled')) {
         return;
     }
@@ -236,6 +384,10 @@ function pollRelease(string $home, string $key, callable $fetch): void
         }
         if (pullState($root . '/.deploy-pending')) {
             throw new RuntimeException('Deployment interrupted. Recover before applying a release.');
+        }
+
+        if (pullState($root . '/.https-pending')) {
+            throw new RuntimeException('Public HTTPS confirmation is pending. Run pull-release.php --verify-https.');
         }
 
         $release = githubJson($fetch, API . '/releases/latest', allowMissing: true);
@@ -292,13 +444,7 @@ function pollRelease(string $home, string $key, callable $fetch): void
                 throw new RuntimeException('Release metadata refers to a different CI run.');
             }
 
-            // Staged releases used by earlier deployments remain available for rollback.
-            $site = $root . '/' . $sha;
-            if (file_exists($site) || is_link($site)) {
-                verifyRelease($site, $sha, $hash);
-            } elseif (!rename($staged, $site)) {
-                throw new RuntimeException('Cannot install the verified release in staging.');
-            }
+            keepStagedRelease($root, $staged, $sha, $hash);
 
             $process = proc_open(
                 ['sh', __DIR__ . '/deploy-static.sh', '--apply-pull', $sha, $hash, (string) $approval['sequence']],
@@ -308,6 +454,7 @@ function pollRelease(string $home, string $key, callable $fetch): void
             if (!is_resource($process) || proc_close($process) !== 0) {
                 throw new RuntimeException('Deployment stopped. Check the deploy history and recovery marker.');
             }
+            confirmPublicRelease($root, $fetchPublic, [$sha, $hash]);
             pullLog('Finished ' . $tag);
         } finally {
             removeStaging($temporary);
@@ -320,18 +467,24 @@ function pollRelease(string $home, string $key, callable $fetch): void
 if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
     umask(0077);
     try {
-        if ($argc !== 1 || !extension_loaded('curl') || !extension_loaded('openssl') || !extension_loaded('zip')) {
-            throw new RuntimeException('Run with PHP CLI and the curl, OpenSSL and Zip extensions.');
+        $recheck = $argc === 2 && $argv[1] === '--verify-https';
+        if (($argc !== 1 && !$recheck) || !extension_loaded('curl')
+            || (!$recheck && (!extension_loaded('openssl') || !extension_loaded('zip')))) {
+            throw new RuntimeException('Usage: php pull-release.php [--verify-https], with curl and (for pull) OpenSSL and Zip.');
         }
         $home = realpath((string) getenv('HOME'));
         if ($home === false) {
             throw new RuntimeException('Missing home directory.');
         }
+        if ($recheck) {
+            confirmPublicRelease(releaseRoot($home), 'readPublicSite');
+            exit;
+        }
         $key = file_get_contents(__DIR__ . '/release-public.pem');
         if ($key === false || openssl_pkey_get_public($key) === false) {
             throw new RuntimeException('Missing trusted release public key.');
         }
-        pollRelease($home, $key, 'readGithub');
+        pollRelease($home, $key, 'readGithub', 'readPublicSite');
     } catch (Throwable $error) {
         fwrite(STDERR, gmdate('Y-m-d\TH:i:s\Z') . ' Pull stopped: ' . $error->getMessage() . PHP_EOL);
         exit(1);
