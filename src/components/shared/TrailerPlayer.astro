@@ -15,6 +15,7 @@ const useExternalPreview = variant === 'overlay' && externalPreview;
 const labels = lang === 'ja' ? {
   title: 'コンセプトトレーラー',
   play: 'トレーラーを見る',
+  playVideo: '動画を再生',
   close: '閉じる',
   concept: '開発イメージです。実際のゲーム画面とは異なります。',
   description: '映像の内容を読む',
@@ -23,6 +24,7 @@ const labels = lang === 'ja' ? {
 } : {
   title: 'Concept trailer',
   play: 'Watch trailer',
+  playVideo: 'Play video',
   close: 'Close',
   concept: 'Development concept. This does not show actual gameplay.',
   description: 'Read the video description',
@@ -64,6 +66,7 @@ const duration = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2,
         ))}
       </video>
       <div class="trailer-dialog-copy">
+        <button type="button" class="trailer-play-video" data-trailer-play hidden>{labels.playVideo}</button>
         <p class="trailer-error" data-trailer-error role="status" hidden>
           {labels.error} <a href={trailer.src}>{labels.openFile}</a>
         </p>
@@ -84,40 +87,71 @@ const duration = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2,
     const trigger = player.querySelector<HTMLButtonElement>('[data-trailer-open]');
     const dialog = player.querySelector('dialog');
     const video = player.querySelector('video');
+    const playButton = player.querySelector<HTMLButtonElement>('[data-trailer-play]');
     const error = player.querySelector<HTMLElement>('[data-trailer-error]');
-    if (!trigger || !dialog || !video || !error || typeof dialog.showModal !== 'function') continue;
+    if (!trigger || !dialog || !video || !playButton || !error || typeof dialog.showModal !== 'function') continue;
     const src = video.dataset.src;
     if (!src) continue;
+
+    let playRequest: Promise<void> | undefined;
+    const play = () => {
+      const request = video.play();
+      playRequest = request;
+      void request.catch((cause: unknown) => {
+        if (!dialog.open || playRequest !== request) return;
+        if (cause instanceof DOMException) {
+          if (cause.name === 'AbortError') return;
+          if (cause.name === 'NotAllowedError' && !video.error) {
+            playButton.hidden = false;
+            return;
+          }
+        }
+        playButton.hidden = true;
+        error.hidden = false;
+      });
+    };
+
+    // Initialize captions after the media is selected, once per player.
+    video.addEventListener('loadedmetadata', () => {
+      for (const track of video.querySelectorAll('track')) {
+        const trackSrc = track.dataset.src;
+        if (!trackSrc) continue;
+        track.src = trackSrc;
+        track.track.mode = track.default ? 'showing' : 'disabled';
+      }
+    }, { once: true });
 
     trigger.addEventListener('click', () => {
       if (dialog.open) return;
       dialog.showModal();
       error.hidden = true;
+      playButton.hidden = true;
 
       if (!video.hasAttribute('src')) {
         video.src = src;
-        for (const track of video.querySelectorAll('track')) {
-          const trackSrc = track.dataset.src;
-          if (!trackSrc) continue;
-          track.src = trackSrc;
-          track.track.mode = track.default ? 'showing' : 'disabled';
-        }
+        video.load();
       } else if (video.error) {
         video.load();
       }
       if (video.ended) video.currentTime = 0;
 
-      void video.play().catch((cause: unknown) => {
-        if (dialog.open && !(cause instanceof DOMException && cause.name === 'AbortError')) {
-          error.hidden = false;
-        }
-      });
+      // Keep play() within the opening gesture, including on WebKit.
+      play();
     });
 
-    video.addEventListener('error', () => { error.hidden = false; });
-    video.addEventListener('playing', () => { error.hidden = true; });
+    playButton.addEventListener('click', play);
+    video.addEventListener('error', () => {
+      if (!dialog.open || !video.error) return;
+      playButton.hidden = true;
+      error.hidden = false;
+    });
+    video.addEventListener('playing', () => {
+      playButton.hidden = true;
+      error.hidden = true;
+    });
     dialog.addEventListener('close', () => {
       if (dialog.open) return;
+      playRequest = undefined;
       video.pause();
       trigger.focus({ preventScroll: true });
     });
@@ -278,6 +312,15 @@ const duration = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2,
   }
 
   .trailer-dialog-copy { padding: 14px clamp(12px, 2.5vw, 22px); }
+
+  .trailer-play-video {
+    min-block-size: 44px;
+    margin-block-end: 8px;
+    padding-inline: 14px;
+    border: 1px solid var(--trailer-accent);
+    color: var(--trailer-accent);
+    cursor: pointer;
+  }
 
   .trailer-dialog-copy details, .trailer-error { margin-block-start: 8px; }
 
