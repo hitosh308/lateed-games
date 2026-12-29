@@ -8,6 +8,10 @@ platformLabelCode: steam_planned
 theme: the-last-world
 heroAsset: tlw-black-ship
 gallery:
+- brand-logo-navy
+- tlw-black-ship
+- brand-logo-ivory
+- tlw-siblings
 - tlw-astera
 title: THE LAST WORLD
 genre: Near-future science fantasy RPG
