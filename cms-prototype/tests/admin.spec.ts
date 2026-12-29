@@ -111,6 +111,7 @@ test('creates, updates, reviews, publishes and deletes a bilingual Markdown entr
   await expect(page.getByText('cms-test-cover.png', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: '選択する', exact: true }).click();
   await page.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(page.getByText('保存済', { exact: true })).toBeVisible();
   const status = page.getByRole('button', { name: /ステータス:/ });
   await expect(status).toHaveText('ステータス: 下書き');
   expect(git(cms.repo, 'rev-parse', 'main')).toBe(main);
@@ -171,6 +172,7 @@ test('creates and updates separate JSON locales, then deletes the unpublished en
   await summaries.nth(1).fill('English sample data');
   const save = page.getByRole('button', { name: '保存', exact: true });
   await save.click();
+  await expect(page.getByText('保存済', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'ステータス: 下書き' })).toBeVisible();
   expect(JSON.parse(git(cms.repo, 'show', `${branch}:${ja}`))).toEqual({
     title: 'CMS test record', summary: '日本語の仮データ',

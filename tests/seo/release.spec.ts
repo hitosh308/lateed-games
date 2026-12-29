@@ -1,15 +1,15 @@
 import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
-import { access, cp, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { expect, test } from '@playwright/test';
 import { stringify } from 'yaml';
-import mediaRegistry from '../../src/content/media/registry.json' with { type: 'json' };
+import { messages } from '../../src/i18n/index.ts';
 import { languages } from '../../src/i18n/index.ts';
 import { fixtureInput, gamePair, postFile, releaseOptions } from '../fixtures/foundation.ts';
-import { linkFixturePackages } from '../fixtures/isolated-modules.ts';
+import { copyMediaFixtureProject, fixtureImage, fixtureImageBytes, fixtureMarkdown, writeFixtureFiles } from '../fixtures/isolated-media.ts';
 
 const exec = promisify(execFile);
 const origin = 'https://lateed-games.com';
@@ -29,34 +29,43 @@ test('WEB-011 release fixture generates public canonical URLs with localized OGP
   const xml = join(dist, 'sitemap.xml');
 
   try {
-    await Promise.all([
-      ...['src', 'public', 'package.json', 'astro.config.mjs', 'tsconfig.json'].map((path) =>
-        cp(join(root, path), join(temp, path), { recursive: true })),
-      linkFixturePackages(root, temp),
-    ]);
-    // Use fixture records for both the refusal cases and the exact sitemap check.
-    await Promise.all([
-      rm(join(temp, 'src/content/legal'), { recursive: true, force: true }),
-      rm(join(temp, 'src/content/posts'), { recursive: true, force: true }),
-    ]);
+    await copyMediaFixtureProject(root, temp);
+    const items = [
+      fixtureImage('brand-logo-navy', 'logo'), fixtureImage('fixture-hero', 'concept'),
+      fixtureImage('fixture-ja-og', 'illustration'), fixtureImage('fixture-en-og', 'illustration'),
+    ];
+    const track = 'WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nSEO fixture caption\n';
+    const trackPath = 'public/trailers/fixture/en.vtt';
+    const baseGames = gamePair('fixture-game', { heroAsset: 'fixture-hero' });
+    await writeFixtureFiles(temp, {
+      ...Object.fromEntries(baseGames.map(game => ['src/content/' + game.path, fixtureMarkdown(game)])),
+      'src/content/media/registry.json': JSON.stringify({ schemaVersion: 1, items }),
+      'src/content/media/web-009a-imp02-approval.json': JSON.stringify({
+        files: [{ path: trackPath, size: Buffer.byteLength(track), sha256: createHash('sha256').update(track).digest('hex'),
+          githubApproved: true, webApproved: true }],
+      }),
+      [trackPath]: track,
+      ...Object.fromEntries(await Promise.all(items.map(async (item) => ['public' + item.path, await fixtureImageBytes(item)]))),
+    });
     await expect(build()).rejects.toThrow('release requires approved Japanese and English privacy pages');
 
     const input = fixtureInput();
     const records = [
       ...input.legal,
-      ...gamePair('localized-og', { heroAsset: 'tlw-black-ship' }).map((game) => ({
+      ...baseGames,
+      ...gamePair('localized-og', { heroAsset: 'fixture-hero' }).map((game) => ({
         ...game,
-        data: { ...game.data, seo: { ...game.data.seo, ogImage: game.lang === 'ja' ? 'tlw-astera' : 'tlw-siblings' } },
+        data: { ...game.data, seo: { ...game.data.seo, ogImage: game.lang === 'ja' ? 'fixture-ja-og' : 'fixture-en-og' } },
       })),
       ...input.posts.map((post) => post.slug === 'paired' ? {
         ...post,
         data: {
           ...post.data,
-          featuredImage: 'tlw-black-ship',
-          seo: { ...post.data.seo, ogImage: post.lang === 'ja' ? 'tlw-siblings' : 'tlw-astera' },
+          featuredImage: 'fixture-hero',
+          seo: { ...post.data.seo, ogImage: post.lang === 'ja' ? 'fixture-en-og' : 'fixture-ja-og' },
         },
-      } : { ...post, data: { ...post.data, featuredImage: 'tlw-black-ship' } }),
-      postFile('ja', 'english-only', { localeReady: false, featuredImage: 'tlw-black-ship' }),
+      } : { ...post, data: { ...post.data, featuredImage: 'fixture-hero' } }),
+      postFile('ja', 'english-only', { localeReady: false, featuredImage: 'fixture-hero' }),
       postFile('ja', 'japanese-only'),
       postFile('en', 'draft-future', { publication: 'draft', publishDate: '2099-06-01' }),
       ...gamePair('draft-game', { publication: 'draft' }),
@@ -95,24 +104,24 @@ test('WEB-011 release fixture generates public canonical URLs with localized OGP
       env: { ...process.env, HOME: home },
     });
     expect(await readFile(join(web, 'sitemap.xml'))).toEqual(await readFile(xml));
-    expect(await readFile(join(web, 'trailers/the-last-world/en.vtt'))).toEqual(
-      await readFile(join(dist, 'trailers/the-last-world/en.vtt')),
+    expect(await readFile(join(web, 'trailers/fixture/en.vtt'))).toEqual(
+      Buffer.from(track),
     );
 
     expect(await readFile(join(dist, 'robots.txt'), 'utf8')).toBe(
       `User-agent: *\nAllow: /\nSitemap: ${origin}/sitemap.xml\n`,
     );
     const sharedPaths = [
-      '', 'games/', 'news/', 'support/', 'privacy/', 'games/the-last-world/', 'games/localized-og/', 'news/paired/',
+      '', 'games/', 'news/', 'support/', 'privacy/', 'games/fixture-game/', 'games/localized-og/', 'news/paired/',
     ];
     const expectedImages: Record<string, string> = {
-      '/ja/games/localized-og/': 'tlw-astera',
-      '/en/games/localized-og/': 'tlw-siblings',
-      '/ja/news/paired/': 'tlw-siblings',
-      '/en/news/paired/': 'tlw-astera',
-      '/ja/games/the-last-world/': 'tlw-black-ship',
-      '/en/games/the-last-world/': 'tlw-black-ship',
-      '/en/news/english-only/': 'tlw-black-ship',
+      '/ja/games/localized-og/': 'fixture-ja-og',
+      '/en/games/localized-og/': 'fixture-en-og',
+      '/ja/news/paired/': 'fixture-en-og',
+      '/en/news/paired/': 'fixture-ja-og',
+      '/ja/games/fixture-game/': 'fixture-hero',
+      '/en/games/fixture-game/': 'fixture-hero',
+      '/en/news/english-only/': 'fixture-hero',
     };
     const publicPaths = [
       '/', ...languages.flatMap((lang) => sharedPaths.map((path) => `/${lang}/${path}`)),
@@ -183,8 +192,17 @@ test('WEB-011 release fixture generates public canonical URLs with localized OGP
       }
       const post = localPath.startsWith('news/') && localPath !== 'news/';
       const imageId = expectedImages[path] ?? 'brand-logo-navy';
-      const image = mediaRegistry.items.find(({ id }) => id === imageId);
+      const image = items.find(({ id }) => id === imageId);
       if (!image) throw new Error(`Missing expected fixture image: ${imageId}`);
+      const [section, slug] = localPath.split('/');
+      const collection = { games: 'games', news: 'posts', privacy: 'legal' }[section];
+      const record = records.find((entry) => entry.path === `${collection}/${lang}/${slug || 'privacy'}.md`);
+      const kind = path === '/' ? 'root' : section === '' ? 'home' : section as 'games' | 'news' | 'support' | 'privacy';
+      const ui = messages[lang];
+      const title = record?.data.seo.title ?? (kind === 'root' ? ui.languageSelectionTitle : ui[kind]);
+      const description = record?.data.seo.description ?? ui.descriptions[kind];
+      expect(info.title, path).toBe(`${title} | LATEED GAMES`);
+      expect(info.description, path).toBe(description);
       const alternates = ['/', '/ja/', '/en/'].includes(path) ? homeAlternates
         : sharedPaths.includes(localPath) ? languages.map((code) => [code, `${origin}/${code}/${localPath}`]) : [];
       expect(info, path).toMatchObject({
@@ -192,8 +210,8 @@ test('WEB-011 release fixture generates public canonical URLs with localized OGP
         canonicals: [origin + path],
         alternates,
         og: {
-          'og:title': info.title,
-          'og:description': info.description,
+          'og:title': `${title} | LATEED GAMES`,
+          'og:description': description,
           'og:type': post ? 'article' : 'website',
           'og:site_name': 'LATEED GAMES',
           'og:url': origin + path,

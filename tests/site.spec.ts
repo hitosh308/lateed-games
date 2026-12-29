@@ -1,8 +1,9 @@
+import { sourceGames, sourceSettings } from './fixtures/site-source.ts';
 import { access, readFile } from 'node:fs/promises';
 import { parseFrontmatter } from 'astro/markdown';
 import { legalSchema, settingsSchema } from '../src/lib/content/schema.ts';
 import { expect, test } from '@playwright/test';
-import { alternateLanguage, messages, type Language } from '../src/i18n/index.ts';
+import { alternateLanguage, languages, messages, type Language } from '../src/i18n/index.ts';
 
 const pages: { path: string; file: string; lang: Language; heading: string; status?: number }[] = [
   { path: '/', file: 'index.html', lang: 'ja', heading: 'LATEED GAMES' },
@@ -16,18 +17,9 @@ const pages: { path: string; file: string; lang: Language; heading: string; stat
   { path: '/en/support/', file: 'en/support/index.html', lang: 'en', heading: 'Support' },
   { path: '/ja/privacy/', file: 'ja/privacy/index.html', lang: 'ja', heading: 'プライバシー' },
   { path: '/en/privacy/', file: 'en/privacy/index.html', lang: 'en', heading: 'Privacy' },
-  {
-    path: '/ja/games/the-last-world/',
-    file: 'ja/games/the-last-world/index.html',
-    lang: 'ja',
-    heading: 'THE LAST WORLD ― 終焉の彼方 ―',
-  },
-  {
-    path: '/en/games/the-last-world/',
-    file: 'en/games/the-last-world/index.html',
-    lang: 'en',
-    heading: 'THE LAST WORLD',
-  },
+  ...languages.flatMap((lang) => sourceGames(lang).map(({ slug, game }) => ({
+    path: `/${lang}/games/${slug}/`, file: `${lang}/games/${slug}/index.html`, lang, heading: game.title,
+  }))),
   {
     path: '/missing-web-001a/',
     file: '404.html',
@@ -61,13 +53,13 @@ for (const { path, file, lang, heading, status = 200 } of pages) {
     const ui = messages[lang];
     const section = path.split('/')[2];
     const privacy = section === 'privacy' ? await readyPrivacy(lang) : undefined;
-    const title = privacy?.seo.title ?? (status === 404 ? ui.notFound
+    const game = sourceGames(lang).find(({ slug }) => path === `/${lang}/games/${slug}/`)?.game;
+    const title = game?.seo.title ?? privacy?.seo.title ?? (status === 404 ? ui.notFound
       : path === '/' ? ui.languageSelectionTitle
       : section === '' ? ui.home
-      : section === 'games' && path.endsWith('/the-last-world/') ? heading
       : ui[section as 'games' | 'news' | 'support' | 'privacy']);
     if (privacy) expect(privacy.seo.title).not.toMatch(/\| LATEED GAMES$/);
-    await expect(page).toHaveTitle(`${title} | LATEED GAMES`);
+    await expect(page).toHaveTitle(title === 'LATEED GAMES' ? title : `${title} | LATEED GAMES`);
     if (status === 200 && path !== '/') {
       const other = alternateLanguage[lang];
       const languageSwitch = page.locator('.language-switch');
@@ -79,7 +71,9 @@ for (const { path, file, lang, heading, status = 200 } of pages) {
     await expect(page.locator('h1')).toHaveCount(1);
     await expect(page.locator('html')).toHaveAttribute('lang', lang);
     await expect(page.getByRole('heading', { level: 1, name: privacy?.title ?? heading, exact: privacy !== undefined })).toBeVisible();
+    if (game) await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', game.seo.description);
     if (privacy) {
+      await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', privacy.seo.description);
       await expect(page.locator('.privacy-body')).toBeVisible();
       await expect(page.locator('.privacy-page header time')).toHaveAttribute('datetime', privacy.revisedDate);
     }
@@ -130,12 +124,15 @@ test('visitors can choose Japanese and switch the game page to English on mobile
   await page.getByRole('link', { name: '日本語' }).click();
   await expect(page).toHaveURL(/\/ja\/$/);
 
-  await page.getByRole('link', { name: 'THE LAST WORLD' }).click();
-  await expect(page).toHaveURL(/\/ja\/games\/the-last-world\/$/);
+  const featured = sourceGames('ja').find(({ slug }) => slug === sourceSettings.featuredGameSlug) ?? sourceGames('ja')[0]!;
+  await page.locator(`.brand-highlight a[href="/ja/games/${featured.slug}/"]`).click();
+  await expect(page).toHaveURL(new RegExp(`/ja/games/${featured.slug}/$`));
 
   await page.getByRole('link', { name: 'English' }).click();
-  await expect(page).toHaveURL(/\/en\/games\/the-last-world\/$/);
-  await expect(page.getByText('In the seaside town of Astera, Kai now makes a living repairing roads. Mina still draws a fresh map for every newcomer.')).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/en/games/${featured.slug}/$`));
+  const english = sourceGames('en').find(({ slug }) => slug === featured.slug)!.game;
+  await expect(page.locator('.game-hero .intro-copy')).toHaveText(english.summary);
+  await expect(page.locator('.prose-body')).not.toBeEmpty();
   await expect(page.getByRole('heading', { level: 1 })).toHaveCSS('font-size', '30px');
   expect(await page.locator('html').evaluate((element) => element.scrollWidth)).toBe(390);
 });

@@ -13,6 +13,8 @@ import { isolatedPreview } from './preview.ts';
 import { parseFrontmatter } from 'astro/markdown';
 import { faqSchema, gameSchema, gameShared, legalSchema, mediaSchema, postSchema, postShared, settingsSchema } from '../../src/lib/content/schema.ts';
 
+import { cmsMedia } from './content-fixture.ts';
+
 const origin = 'https://lateed-games.com';
 const token = 'ghu_mock_web010a_owner';
 const loginName = /GitHub/;
@@ -625,9 +627,9 @@ test('rejects invalid and duplicate slugs and preserves unedited game fields', a
   await page.getByRole('button', { name: '保存', exact: true }).click();
   await expect(page.getByText(/URL スラッグは英小文字/)).toBeVisible();
   expect(github.writes).toEqual([]);
-  await page.getByLabel(/URL スラッグ/).first().fill('the-last-world');
+  await page.getByLabel(/URL スラッグ/).first().fill('fixture-existing-game');
   await page.getByRole('button', { name: '保存', exact: true }).click();
-  await expect(page.getByRole('alert').filter({ hasText: 'An entry already exists' })).toContainText('the-last-world.md');
+  await expect(page.getByRole('alert').filter({ hasText: 'An entry already exists' })).toContainText('fixture-existing-game.md');
   expect(github.writes).toEqual([]);
   expect(github.pulls).toHaveLength(0);
 
@@ -638,8 +640,8 @@ test('rejects invalid and duplicate slugs and preserves unedited game fields', a
   expect(record('en', 'isolated-game', created.head.sha).title).toBe('English game');
 
   await page.getByRole('link', { name: /作品.*エントリを作成中/ }).click();
-  await page.getByRole('link', { name: /THE LAST WORLD/ }).click();
-  await expect(page.getByLabel(/URL スラッグ/).first()).toHaveValue('the-last-world');
+  await page.getByRole('link', { name: /テスト作品/ }).click();
+  await expect(page.getByLabel(/URL スラッグ/).first()).toHaveValue('fixture-existing-game');
   await expect(page.getByLabel(/URL スラッグ/).first()).not.toBeEditable();
   await expect(page.getByRole('button', { name: /削除|公開する/ })).toHaveCount(0);
   await page.getByLabel('表示順', { exact: true }).first().fill('12');
@@ -648,41 +650,41 @@ test('rejects invalid and duplicate slugs and preserves unedited game fields', a
   const selector = page.getByRole('combobox', { name: /メイン画像/ }).first();
   await selector.fill('unapproved-id');
   await expect(page.getByRole('option', { name: /unapproved-id/ })).toHaveCount(0);
-  await selector.fill('tlw-astera');
-  await page.getByRole('option', { name: /tlw-astera/ }).click();
+  await selector.fill('fixture-concept');
+  await page.getByRole('option', { name: /fixture-concept/ }).click();
   const rawRegistry = 'https://raw.githubusercontent.com' + rawPrefix + 'src/content/media/registry.json';
   const registry = mediaSchema.parse(JSON.parse(github.raw('src/content/media/registry.json')!));
-  registry.items.find(({ id }) => id === 'tlw-astera')!.webApproved = false;
+  registry.items.find(({ id }) => id === 'fixture-concept')!.webApproved = false;
   await page.route(rawRegistry, route => route.fulfill({
     json: registry, headers: { 'Access-Control-Allow-Origin': origin },
   }));
   const writes = github.writes.length;
   await page.getByRole('button', { name: '保存', exact: true }).click();
-  await expect(page.getByText(/承認済み素材が見つかりません.*tlw-astera/)).toBeVisible();
+  await expect(page.getByText(/承認済み素材が見つかりません.*fixture-concept/)).toBeVisible();
   expect(github.writes).toHaveLength(writes);
   await page.unroute(rawRegistry);
-  const updated = await save(page, github, 'games', 'the-last-world');
-  expect(github.files(updated.head.sha)).toEqual(['en', 'ja'].map(lang => `src/content/games/${lang}/the-last-world.md`));
-  const ja = record('ja', 'the-last-world', updated.head.sha);
-  const en = record('en', 'the-last-world', updated.head.sha);
+  const updated = await save(page, github, 'games', 'fixture-existing-game');
+  expect(github.files(updated.head.sha)).toEqual(['en', 'ja'].map(lang => `src/content/games/${lang}/fixture-existing-game.md`));
+  const ja = record('ja', 'fixture-existing-game', updated.head.sha);
+  const en = record('en', 'fixture-existing-game', updated.head.sha);
   expect(gameShared.strip().parse(ja)).toEqual(gameShared.strip().parse(en));
   expect(ja.sortOrder).toBe(12);
-  expect(ja.heroAsset).toBe('tlw-astera');
+  expect(ja.heroAsset).toBe('fixture-concept');
   expect(en.title).toBe('English game revised');
   for (const lang of ['ja', 'en']) {
-    const path = `src/content/games/${lang}/the-last-world.md`;
+    const path = `src/content/games/${lang}/fixture-existing-game.md`;
     const original = parseFrontmatter(github.raw(path)!);
     const saved = parseFrontmatter(github.raw(path, updated.head.sha)!);
     expect(saved.content).toBe(original.content);
     expect(saved.frontmatter).toEqual({
-      ...original.frontmatter, sortOrder: 12, heroAsset: 'tlw-astera',
+      ...original.frontmatter, sortOrder: 12, heroAsset: 'fixture-concept',
       ...(lang === 'en' && { title: 'English game revised' }),
     });
   }
 
   await preview.apply(github, created.head.sha, updated.head.sha);
   await preview.build();
-  expect(await preview.page('en/games/the-last-world')).toContain('English game revised');
+  expect(await preview.page('en/games/fixture-existing-game')).toContain('English game revised');
   expect(await preview.page('ja/games/isolated-game')).toContain('作品の日本語');
 });
 
@@ -720,7 +722,7 @@ test('rejects saving over unapproved media on an existing workflow branch', asyn
 
   // Simulate an out-of-band binary change after the editor has already opened.
   const mediaPath = 'public/media/isolated-unapproved.png';
-  const png = await readFile(new URL('../../public/media/brand/brand-logo-ivory.png', import.meta.url));
+  const png = (await cmsMedia())['public/media/brand-logo-ivory.png']!;
   github.addFileToDraft(pull, mediaPath, png);
   const head = pull.head.sha;
   const writes = github.writes.length;
@@ -828,11 +830,11 @@ test('only edits text in the approved media registry and exposes no upload contr
   await page.getByRole('link', { name: '素材レジストリ' }).click();
   await expect(page.getByRole('button', { name: /追加|削除|アップロード/ })).toHaveCount(0);
   const registryRows = page.locator('[id^="items-field-"]').getByRole('button');
-  await expect(page.getByText(/brand-logo-ivory.*LATEED GAMES/)).toBeVisible();
+  await expect(page.getByText(/brand-logo-ivory.*キャプション/)).toBeVisible();
   await expect(registryRows.nth(1)).toBeVisible();
   await registryRows.nth(1).click();
   await expect(page.getByLabel('素材 ID', { exact: true }).first()).not.toBeEditable();
-  await expect(page.getByLabel('公開パス', { exact: true }).first()).toHaveValue('/media/brand/brand-logo-ivory.png');
+  await expect(page.getByLabel('公開パス', { exact: true }).first()).toHaveValue('/media/brand-logo-ivory.png');
   await page.getByLabel('日本語', { exact: true }).first().fill('ロゴのキャプション');
   await page.getByLabel('English', { exact: true }).first().fill('Logo caption');
   await page.getByLabel(/^日本語の代替テキスト/).first().fill('ロゴ');
@@ -922,7 +924,7 @@ test('rejects missing approval before saving and rejects invalid saved links and
   await expect(preview.build()).rejects.toThrow('Markdown link is outside the URL allowlist');
 
   await expect(page.getByRole('button', { name: /ステータス.*下書き/ })).toBeVisible();
-  await body.fill('[関連作品](/ja/games/the-last-world/)');
+  await body.fill('[関連作品](/ja/games/fixture-existing-game/)');
   const game = page.getByLabel(/^関連作品スラッグ/).first();
   await game.fill('missing-isolated-game');
   let previous = pull.head.sha;
@@ -935,13 +937,13 @@ test('rejects missing approval before saving and rejects invalid saved links and
   await game.press('ControlOrMeta+a');
   await game.press('Backspace');
   await expect(game).toBeEmpty();
-  await game.fill('the-last-world');
-  await expect(game).toHaveValue('the-last-world');
+  await game.fill('fixture-existing-game');
+  await expect(game).toHaveValue('fixture-existing-game');
   await page.getByRole('button', { name: '保存', exact: true }).click();
   await expect.poll(() => pull.head.sha).not.toBe(previous);
   await preview.apply(github, pull.head.sha);
   await preview.build();
-  expect(await preview.page(`ja/news/${slug}`)).toContain('href="/ja/games/the-last-world/"');
+  expect(await preview.page(`ja/news/${slug}`)).toContain('href="/ja/games/fixture-existing-game/"');
 });
 
 for (const [sourceIndex, sourceLang] of ['ja', 'en'].entries()) {
@@ -950,7 +952,7 @@ for (const [sourceIndex, sourceLang] of ['ja', 'en'].entries()) {
     const sourcePath = `src/content/posts/${sourceLang}/${slug}.md`;
     const raw = await readFile(new URL('../../tests/fixtures/preview-article.md', import.meta.url), 'utf8');
     const source = raw.replace('important: false\n', [
-      'important: false', 'publishDate: "2026-01-01"', 'gameSlug: the-last-world', 'featuredImage: tlw-astera', '',
+      'important: false', 'publishDate: "2026-01-01"', 'gameSlug: fixture-existing-game', 'featuredImage: fixture-concept', '',
     ].join('\n')).replace('/en/news/', `/${sourceLang}/news/`);
     github.seedMain(sourcePath, source);
 
@@ -962,7 +964,7 @@ for (const [sourceIndex, sourceLang] of ['ja', 'en'].entries()) {
     await sourceEntry.click();
     await expect(page.getByLabel(/^タイトル/).nth(sourceIndex)).toHaveValue(String(original.frontmatter.title));
     await expect(page.getByLabel(/^タイトル/).nth(1 - sourceIndex)).toBeEmpty();
-    await expect(page.getByLabel(/^関連作品スラッグ/).first()).toHaveValue('the-last-world');
+    await expect(page.getByLabel(/^関連作品スラッグ/).first()).toHaveValue('fixture-existing-game');
 
     const translated = sourceLang === 'ja' ? 'English translation' : '日本語訳';
     const translationLang = sourceLang === 'ja' ? 'en' : 'ja';

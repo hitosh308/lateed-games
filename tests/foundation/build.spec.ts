@@ -1,10 +1,11 @@
 import { expect, test } from '@playwright/test';
 import { execFile } from 'node:child_process';
-import { access, cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { linkFixturePackages } from '../fixtures/isolated-modules.ts';
+import { copyMediaFixtureProject, fixtureMarkdown, writeFixtureFiles } from '../fixtures/isolated-media.ts';
+import { gamePair } from '../fixtures/foundation.ts';
 
 const exec = promisify(execFile);
 const root = process.cwd();
@@ -19,25 +20,14 @@ test('W7-D01/D02/D05/D09 builds an article and its untranslated route, and refus
   });
 
   try {
-    await Promise.all([
-      ...['src', 'public', 'package.json', 'astro.config.mjs', 'tsconfig.json'].map((path) =>
-        cp(join(root, path), join(temp, path), { recursive: true })),
-      linkFixturePackages(root, temp),
-    ]);
-    // Explicitly exercise missing legal pages even after the real site is published.
-    await rm(join(temp, 'src/content/legal'), { recursive: true, force: true });
+    await copyMediaFixtureProject(root, temp);
     const posts = join(temp, 'src/content/posts/en');
     await mkdir(posts, { recursive: true });
     const path = join(posts, 'preview-article.md');
     const fixture = await readFile(join(root, 'tests/fixtures/preview-article.md'), 'utf8');
     await writeFile(path, fixture);
-    for (const lang of ['ja', 'en']) {
-      const games = join(temp, 'src/content/games', lang);
-      const sample = await readFile(join(games, 'the-last-world.md'), 'utf8');
-      for (const slug of ['fixture-game', 'index']) {
-        await writeFile(join(games, slug + '.md'), sample.replaceAll('THE LAST WORLD', 'Fixture game'));
-      }
-    }
+    await writeFixtureFiles(temp, Object.fromEntries(['fixture-game', 'index'].flatMap((slug) =>
+      gamePair(slug, { title: 'Fixture game' }).map((game) => ['src/content/' + game.path, fixtureMarkdown(game)]))));
     await expect(build('release')).rejects.toThrow('release requires approved Japanese and English privacy pages');
     await expect(build('bad')).rejects.toThrow('SITE_BUILD_MODE');
     await expect(access(join(temp, 'dist/sitemap.xml'))).rejects.toThrow();

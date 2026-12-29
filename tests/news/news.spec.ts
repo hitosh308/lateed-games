@@ -82,7 +82,7 @@ test.describe('News with sample articles', () => {
       await expect(page.getByRole('heading', { name: lang === 'ja' ? '確認項目' : 'What to check' })).toBeVisible();
       expect(await page.locator('html').evaluate((html) => html.scrollWidth)).toBe(width);
 
-      await expect(page.locator('.news-article-game')).toContainText('THE LAST WORLD');
+      await expect(page.locator('.news-article-game')).toContainText(lang === 'ja' ? 'テスト作品' : 'Fixture game');
       const game = page.getByRole('link', { name: lang === 'ja' ? '作品を見る' : 'View game', exact: true });
       await game.click();
       await expect(page).toHaveURL(url(`/${lang}/games/the-last-world/`));
