@@ -108,11 +108,25 @@ async function checkFeaturedTrailer(page: Page, lang: Language, mediaRequests: s
 
   for (const width of [320, 390, 767, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 900 });
-    expect(await page.locator('html').evaluate((html) => html.scrollWidth)).toBe(width);
-    const bounds = (await image.boundingBox())!;
-    const trigger = (await play.boundingBox())!;
+    // Read all rectangles within one layout snapshot, not across separate browser calls.
+    const { bounds, trigger, details, scrollWidth } = await featured.evaluate((node) => {
+      const rect = (selector: string) => {
+        const { x, y, width, height } = node.querySelector(selector)!.getBoundingClientRect();
+        return { x, y, width, height };
+      };
+      return {
+        bounds: rect('.brand-game-media img'),
+        trigger: rect('button[data-trailer-open]'),
+        details: rect('.brand-game-details'),
+        scrollWidth: document.documentElement.scrollWidth,
+      };
+    });
+    expect(scrollWidth).toBe(width);
+    expect(bounds.width).toBeGreaterThan(0);
+    expect(bounds.height).toBeGreaterThan(0);
+    expect(details.width).toBeGreaterThan(0);
+    expect(details.height).toBeGreaterThan(0);
     expect(trigger).toEqual(bounds);
-    const details = (await featured.locator('.brand-game-details').boundingBox())!;
     if (width < 768) expect(details.y).toBeGreaterThan(bounds.y + bounds.height);
     else expect(details.x).toBeGreaterThan(bounds.x + bounds.width);
   }

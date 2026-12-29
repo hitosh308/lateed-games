@@ -7,5 +7,9 @@
     "en": "LATEED GAMES is an independent game studio. Our first game, THE LAST WORLD, is in development."
   },
   "socialLinks": [],
-  "contact": { "state": "preparing" }
+  "contact": {
+    "state": "available",
+    "email": "support@lateed-games.com",
+    "webApprovalRef": "WEB-013-PREP01-APP01"
+  }
 }
