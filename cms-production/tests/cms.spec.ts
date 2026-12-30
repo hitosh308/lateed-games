@@ -1506,6 +1506,10 @@ test('WEB-019 registers assets, saves bilingual settings and renders the isolate
   await saveButton.click();
   await expect(validation.filter({ hasText: /選択した SNS のプロフィール/ })).toBeVisible();
   expect(github.pulls).toHaveLength(0);
+  // Decap restores the cursor on nested text fields when they first gain focus.
+  await url.press('ControlOrMeta+a');
+  await url.press('Backspace');
+  await expect(url).toBeEmpty();
   await url.fill(socialUrl);
 
   const current = github.raw(registryPath)!;
@@ -1568,9 +1572,17 @@ CMS alerts: ${(await validation.allTextContents()).join(' | ')}`);
   await publicPage.close();
 
   await expect(page.getByRole('button', { name: /ステータス.*下書き/ })).toBeVisible();
+  // Scope the unlabeled Decap controls to the first list item's toolbar.
+  const socialRowButtons = page.locator('[id^="socialLinks-field-"] > :last-child > :first-child > :first-child > button');
+  await expect(socialRowButtons).toHaveCount(2);
+  if (!(await url.isVisible())) await socialRowButtons.first().click();
   const firstSha = pull.head.sha;
   const changedUrl = 'https://x.com/web019_second';
+  await url.press('ControlOrMeta+a');
+  await url.press('Backspace');
   await url.fill(changedUrl);
+  await approval.press('ControlOrMeta+a');
+  await approval.press('Backspace');
   await approval.fill('FIXTURE-SNS-WEB-02');
   await enabled.click();
   await footer.selectOption('');
@@ -1588,7 +1600,7 @@ CMS alerts: ${(await validation.allTextContents()).join(' | ')}`);
   expect(hidden).not.toContain(changedUrl);
   expect(hidden).toContain('/media/brand-logo-navy.png');
 
-  await page.locator('[id^="socialLinks-field-"]').getByTestId(/^styled-list-item-top-bar-/).getByRole('button').last().click();
+  await socialRowButtons.last().click();
   await saveButton.click();
   await expect.poll(() => pull.head.sha).not.toBe(disabledSha);
   expect(JSON.parse(github.raw(settingsPath, pull.head.sha)!).socialLinks).toEqual([]);

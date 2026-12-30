@@ -27,7 +27,7 @@
 | `src/lib/seo.ts`、`src/layouts/SiteLayout.astro`、`src/pages/[lang]/index.astro` | SEO・OGP・ファビコン・トップおよびフッターロゴ |
 | `cms-production/tests/cms.spec.ts`、`preview.ts`、`tests/fixtures/isolated-media.ts`、`tests/foundation/site-settings.spec.ts` | 隔離した CMS・静的ビルドの回帰検証 |
 | `.github/workflows/ci.yml` | 隔離テストの PC・モバイル画面キャプチャを CI の成果物に保存 |
-| `docs/web-contract.md`、`docs/cms-production/WEB-019-owner.md` | 規格と CMS 手順 |
+| `cms-production/package.mjs`、`docs/web-contract.md`、`docs/cms-production/WEB-019-owner.md` | 納品パッケージに含む規格と CMS 手順 |
 
 ## 検証範囲
 
