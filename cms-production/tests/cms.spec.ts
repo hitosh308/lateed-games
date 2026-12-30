@@ -1508,17 +1508,19 @@ test('WEB-019 registers assets, saves bilingual settings and renders the isolate
   expect(github.pulls).toHaveLength(0);
   await url.fill(socialUrl);
 
-  const rawRegistry = 'https://raw.githubusercontent.com' + rawPrefix + registryPath;
-  const current = mediaSchema.parse(JSON.parse(github.raw(registryPath)!));
-  await page.route(rawRegistry, route => route.fulfill({
-    json: { ...current, items: current.items.filter(({ id }) => id !== iconId) },
-    headers: { 'Access-Control-Allow-Origin': origin },
-  }));
+  const current = github.raw(registryPath)!;
+  const withoutIcon = mediaSchema.parse(JSON.parse(current));
+  withoutIcon.items = withoutIcon.items.filter(({ id }) => id !== iconId);
+  github.replaceMain(registryPath, JSON.stringify(withoutIcon));
   const writesBefore = github.writes.length;
+  await expect(icon).toHaveValue(iconId);
   await saveButton.click();
-  await expect(validation.filter({ hasText: /ファビコン.*承認済み素材が見つかりません/ })).toBeVisible();
+  await expect(validation.filter({ hasText: /ファビコン.*承認済み素材が見つかりません/ })).toBeVisible().catch(async error => {
+    throw new Error(`${error.message}
+CMS alerts: ${(await validation.allTextContents()).join(' | ')}`);
+  });
   expect(github.writes).toHaveLength(writesBefore);
-  await page.unroute(rawRegistry);
+  github.replaceMain(registryPath, current);
 
   await enabled.scrollIntoViewIfNeeded();
   await capture(page, 'web019-cms-pc');
@@ -1567,6 +1569,9 @@ test('WEB-019 registers assets, saves bilingual settings and renders the isolate
 
   await expect(page.getByRole('button', { name: /ステータス.*下書き/ })).toBeVisible();
   const firstSha = pull.head.sha;
+  const changedUrl = 'https://x.com/web019_second';
+  await url.fill(changedUrl);
+  await approval.fill('FIXTURE-SNS-WEB-02');
   await enabled.click();
   await footer.selectOption('');
   await saveButton.click();
@@ -1574,11 +1579,13 @@ test('WEB-019 registers assets, saves bilingual settings and renders the isolate
   const disabledSha = pull.head.sha;
   const { footerLogo, ...disabled } = settingsSchema.parse(JSON.parse(github.raw(settingsPath, disabledSha)!));
   expect(footerLogo).toBeUndefined();
-  expect(disabled.socialLinks).toEqual([{ ...saved.socialLinks[0], enabled: false }]);
+  expect(disabled.socialLinks).toEqual([{
+    ...saved.socialLinks[0], url: changedUrl, webApprovalRef: 'FIXTURE-SNS-WEB-02', enabled: false,
+  }]);
   await preview.apply(github, disabledSha);
   await preview.build('release');
   const hidden = await preview.page('en');
-  expect(hidden).not.toContain(socialUrl);
+  expect(hidden).not.toContain(changedUrl);
   expect(hidden).toContain('/media/brand-logo-navy.png');
 
   await page.locator('[id^="socialLinks-field-"]').getByTestId(/^styled-list-item-top-bar-/).getByRole('button').last().click();
