@@ -118,3 +118,33 @@
 }
 .media-dialog button:disabled { opacity: 0.48; cursor: default; }
 .media-dialog [hidden], .media-open[hidden] { display: none; }
+
+.news-body-editor textarea {
+  min-height: 12rem;
+  resize: vertical;
+}
+
+.news-body-toolbar,
+.news-body-placements li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-block: 0.5rem;
+}
+
+.news-body-toolbar label,
+.news-body-placements li span {
+  flex-basis: 100%;
+}
+
+.news-body-toolbar select {
+  max-inline-size: 100%;
+  min-inline-size: 0;
+}
+
+.news-body-toolbar button,
+.news-body-placements button,
+.news-body-toolbar select {
+  min-block-size: 2.75rem;
+}

@@ -18,9 +18,9 @@ WEB-007A（7A-D01〜05）に基づく WEB-007B のインターフェース。Ast
 ### 作品・記事・法務
 
 - 作品の日英共通項目は `schemaVersion`、`publication`、`webApprovalRef`、`sortOrder`、`status`、`platformLabelCode`、`steamUrl`、`demoUrl`、`demoApproved`、`releaseDate`、`theme`、`heroAsset`、`gallery`。翻訳する項目は `title`、`genre`、`summary`、任意の `storyHeading`、`features`（最大8件）、`seo`、本文です。
-- 記事の日英共通項目は `schemaVersion`、`publication`、`webApprovalRef`、`type`、`important`、`gameSlug`、`publishDate`、`updatedDate`、`featuredImage`。翻訳ごとの項目は `localeReady`、`title`、`excerpt`、`seo`、本文です。種別は `announcement`、`devlog`、`update`。公開候補には公開日が必要です。重要告知の公開には `localeReady: true` の日英ペアが必要です。
+- 記事の日英共通項目は `schemaVersion`、`publication`、`webApprovalRef`、`type`、`important`、`gameSlug`、`publishDate`、`updatedDate`、`featuredImage`。翻訳ごとの項目は `localeReady`、`title`、`excerpt`、`seo`、任意の `externalLinks`、本文です。種別は `announcement`、`devlog`、`update`。公開候補には公開日が必要です。重要告知の公開には `localeReady: true` の日英ペアが必要です。
 - 法務は `publication`、`webApprovalRef`、`title`、`revisedDate`、`seo`、本文を保存します。法務の準備中ページは公開候補の法務情報が揃うまでプレビューに表示します。
-- `seo` は `title`（最大80文字）、`description`（最大200文字）、任意の `ogImage`（素材 ID）。通常タイトルは120文字、短い説明は300文字、見出しは80文字、FAQ 質問は200文字を上限とします。Markdown ファイルの上限は128 KiB、本文は32,000文字です。本文に HTML・画像・レベル1見出しを入れず、画像はレジストリ経由で指定します。リンクはサイト内の正規パスまたは正規 Steam アプリ URL を使用します。
+- `seo` は `title`（最大80文字）、`description`（最大200文字）、任意の `ogImage`（素材 ID）。通常タイトルは120文字、短い説明は300文字、見出しは80文字、FAQ 質問は200文字を上限とします。Markdown ファイルの上限は128 KiB、本文は32,000文字です。本文の見出しはレベル2から始めます。HTML と直接指定の画像は使用できません。リンクの既定の許可範囲はサイト内の正規パスと正規 Steam アプリ URL です。ニュース本文の拡張は [WEB-018 の編集手順](cms-production/WEB-018-owner.md) を参照してください。
 - `draft` はプレビュー用、`ready` は公開候補です。`ready` の各データに、台帳で追跡できる非秘密の `webApprovalRef` が必要です。GitHub 掲載と Web 掲載の承認は台帳で確認します。公開判定の基準日は JST、テスト等では `SITE_BUILD_DATE=YYYY-MM-DD` で固定できます。
 
 ### 状態と Steam リンク
