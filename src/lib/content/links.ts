@@ -28,3 +28,15 @@ export function isInternalLink(value: string): boolean {
   const detail = /^\/(?:ja|en)\/(?:games|news)\/([^/]+)\/(?:#[a-z0-9_-]+)?$/.exec(value);
   return !!detail && isSlug(detail[1]);
 }
+
+// Only ordinary HTTPS web destinations may be registered. URL parsing also
+// normalizes ambiguous hostnames and path segments, which we reject below.
+export function isNewsExternalUrl(value: string): boolean {
+  if (!/^https:\/\/[^/?#]+/.test(value) || /[^\x21-\x7e]|[\\<>"`]/.test(value)
+    || /%(?![0-9a-f]{2})|%(?:0[0-9a-f]|1[0-9a-f]|7f|5c)/i.test(value)) return false;
+  const url = URL.parse(value);
+  if (!url || (url.href !== value && url.href !== value.replace(/^(https:\/\/[^/?#]+)(?=[?#]|$)/, '$1/'))) return false;
+  const host = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$/;
+  return url.protocol === 'https:' && !url.username && !url.password && !url.port
+    && host.test(url.hostname) && !/\.(?:localhost|local|internal|test|onion)$/.test(url.hostname);
+}

@@ -1,6 +1,6 @@
 import { z } from 'astro/zod';
 import { isSlug } from '../routing.ts';
-import { isInternalLink } from './links.ts';
+import { isInternalLink, isNewsExternalUrl } from './links.ts';
 import { captionLimit, imageLimit, trailerLimit } from './media-inspection.ts';
 
 const schemaVersion = z.literal(1);
@@ -73,7 +73,17 @@ export const postShared = z.strictObject({
   featuredImage: slug.optional(),
 });
 
-export const postSchema = postShared.extend({ localeReady: boolean, title, excerpt: summary, seo });
+export const newsExternalLinksSchema = z.array(z.strictObject({
+  url: z.string().max(2048).refine(isNewsExternalUrl, 'Expected a safe HTTPS news URL'),
+  webApprovalRef: approvalRef,
+})).max(30).refine(
+  (links) => new Set(links.map(({ url }) => url)).size === links.length,
+  'Duplicate external URL',
+);
+
+export const postSchema = postShared.extend({
+  localeReady: boolean, title, excerpt: summary, seo, externalLinks: newsExternalLinksSchema.optional(),
+});
 
 export const settingsSchema = z.strictObject({
   schemaVersion,

@@ -214,15 +214,15 @@ main:has(.page-content > .news-page) > .page-content {
   font-size: clamp(1.75rem, 3.4vw, 2.625rem);
 }
 
-.news-article > .media-frame {
+:is(.news-article > .media-frame, .news-body > .news-body-image) {
   max-inline-size: 665px;
 }
 
-.news-article > .media-frame img {
+:is(.news-article > .media-frame, .news-body > .news-body-image) img {
   inline-size: 100%;
 }
 
-.news-article > .media-frame figcaption {
+:is(.news-article > .media-frame, .news-body > .news-body-image) figcaption {
   margin-block-start: 0;
   padding: 4px 10px;
   background: var(--brand-ink);
@@ -230,7 +230,7 @@ main:has(.page-content > .news-page) > .page-content {
   font-size: 0.75rem;
 }
 
-.news-article > .media-frame figcaption strong {
+:is(.news-article > .media-frame, .news-body > .news-body-image) figcaption strong {
   font-weight: 500;
 }
 
@@ -310,4 +310,8 @@ main:has(.page-content > .news-page) > .page-content {
     justify-self: start;
     min-inline-size: 216px;
   }
+}
+
+.news-body > .news-body-image {
+  margin-block: 1.25em;
 }

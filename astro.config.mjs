@@ -22,10 +22,12 @@ export default defineConfig({
   integrations: [{
     name: 'lateed-publication-gate',
     hooks: {
-      'astro:config:setup': async ({ config, command }) => {
+      'astro:config:setup': async ({ config, command, addWatchFile }) => {
         if (command === 'preview' || command === 'sync') return;
         const path = 'src/content/media/registry.json';
-        const source = await readFile(new URL(path, config.root), 'utf8');
+        const registryFile = new URL(path, config.root);
+        addWatchFile(registryFile);
+        const source = await readFile(registryFile, 'utf8');
         const registry = mediaSchema.safeParse(readStrictJson(source, path));
         if (!registry.success) {
           throw new Error(`${path}: ${registry.error.issues.map(({ path, message }) => `${path.join('.')}: ${message}`).join(', ')}`);

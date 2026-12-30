@@ -120,7 +120,18 @@ collections:
           - { label: SEO タイトル, name: title, widget: string, i18n: true, required: false, lateed_requirement: 条件付き必須, hint: 'この言語の記事を入力する場合は必須。最大80文字。' }
           - { label: SEO 説明, name: description, widget: text, i18n: true, required: false, lateed_requirement: 条件付き必須, hint: 'この言語の記事を入力する場合は必須。最大200文字。' }
           - { <<: *hero, label: OGP 画像, name: ogImage, i18n: true }
-      - { <<: *body, required: false, lateed_requirement: 条件付き必須, hint: 'この言語の記事を入力する場合は必須。Markdown で最大32,000文字。HTML は使用できません。入力しない言語は空欄のままにできます。' }
+      - { <<: *body, widget: news-body, required: false, lateed_requirement: 条件付き必須, hint: '段落間にカーソルを置いて画像を挿入できます。本文は Markdown で最大32,000文字。入力しない言語は空欄のままにできます。' }
+      - label: 承認済み外部リンク
+        name: externalLinks
+        widget: list
+        required: false
+        i18n: true
+        label_singular: 外部リンク
+        summary: '{{fields.url}}'
+        hint: 'この言語の記事で承認された URL と Web 承認番号を登録してください。本文では `[リンク名](<URL>)` の形式で同じ URL を使用します。'
+        fields:
+          - { label: 外部 URL, name: url, widget: string, i18n: true, hint: '公開サイトの HTTPS URL。最大2,048文字。' }
+          - { label: リンクの Web 承認番号, name: webApprovalRef, widget: string, i18n: true }
 
   - name: settings
     label: サイト設定・問い合わせ先

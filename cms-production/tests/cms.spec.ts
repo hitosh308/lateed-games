@@ -15,7 +15,7 @@ import { isolatedRelease, serveRelease } from './release-browser.ts';
 import { parseFrontmatter } from 'astro/markdown';
 import { faqSchema, gameSchema, gameShared, legalSchema, mediaSchema, postSchema, postShared, settingsSchema, trailerCatalogSchema } from '../../src/lib/content/schema.ts';
 
-import { fixtureImage, fixtureImageBytes } from '../../tests/fixtures/isolated-media.ts';
+import { fixtureImage, fixtureImageBytes, fixtureMarkdown } from '../../tests/fixtures/isolated-media.ts';
 import { cmsMedia } from './content-fixture.ts';
 
 const origin = 'https://lateed-games.com';
@@ -587,7 +587,7 @@ test('creates bilingual news and moves its PR to review', async ({ cms: { page, 
   await page.getByRole('option', { name: 'update', exact: true }).click();
   await page.getByLabel(/^更新日（/).first().fill('2026-01-02');
   await page.getByRole('combobox', { name: /^記事画像/ }).first().fill('fixture-concept');
-  await page.getByRole('option', { name: /fixture-concept/ }).click();
+  await page.getByRole('option', { name: /fixture-concept/ }).and(page.locator(':not(option)')).click();
   await page.getByLabel(/^重要告知/).first().click();
   await page.getByLabel(/^この言語の公開承認/).first().click();
   await page.getByRole('button', { name: '保存', exact: true }).click();
@@ -645,6 +645,142 @@ async function fillLocalized(page: Page, index: number, title: string) {
   await page.getByLabel(/^SEO 説明/).nth(index).fill(title);
   await page.getByLabel(/^本文（/).nth(index).fill(`## ${title}\n\n${title}`);
 }
+
+test('WEB-018 inserts approved figures and registered links from CMS to both static layouts', async ({
+  cms: { page, github, serveFrom }, preview,
+}) => {
+  const slug = 'isolated-body-media';
+  const jaUrl = 'https://example.invalid/media/feature?lang=ja&source=news#details';
+  const enUrl = 'https://store.steampowered.com/news/app/123/view/456';
+
+  await signIn(page);
+  await page.getByTestId('posts').click();
+  await page.getByRole('link', { name: /ニュース.*エントリを作成/ }).click();
+  await page.getByLabel(/URL スラッグ/).first().fill(slug);
+  await fillLocalized(page, 0, '本文画像と外部リンク');
+  await fillLocalized(page, 1, 'Article images and external links');
+  await page.getByLabel(/^概要/).first().fill('検証用の記事です。');
+  await page.getByLabel(/^概要/).last().fill('Static preview of an isolated article.');
+  const body = page.getByLabel(/^本文（/);
+  const saveButton = page.getByRole('button', { name: '保存', exact: true });
+
+  for (const [markdown, error] of [
+    ['![](news-image:unapproved)', '承認済み素材が見つかりません'],
+    ['![Outside](https://example.invalid/image.png)', '承認済み素材を段落間に挿入'],
+    ['<img src="https://example.invalid/image.png">', '本文に HTML は使用できません'],
+    ['[Unregistered](https://example.invalid/other)', '承認済み外部リンク'],
+    ['[Unsafe](javascript:alert%281%29)', '承認済み外部リンク'],
+  ]) {
+    await body.first().fill(markdown);
+    await saveButton.click();
+    const alert = page.getByRole('alert').filter({ hasText: error });
+    await expect(alert).toBeVisible();
+    expect(github.writes).toEqual([]);
+    await alert.locator('..').getByRole('button').click();
+  }
+
+  const addLink = page.locator('[id^="externalLinks-field-"]').getByRole('button', { name: /add|追加/i });
+  await expect(addLink).toHaveCount(2);
+  await addLink.first().click();
+  await page.getByLabel(/^外部 URL/).first().fill('https://user@example.invalid/');
+  await page.getByLabel(/^リンクの Web 承認番号/).first().fill('ISOLATED-JA-LINK');
+  await body.first().fill('## 検証用のお知らせ');
+  await saveButton.click();
+  const unsafeUrl = page.getByRole('alert').filter({ hasText: '安全な HTTPS URL' });
+  await expect(unsafeUrl).toBeVisible();
+  await unsafeUrl.locator('..').getByRole('button').click();
+  expect(github.writes).toEqual([]);
+  const japaneseLink = page.getByLabel(/^外部 URL/).first();
+  await japaneseLink.press('ControlOrMeta+a');
+  await japaneseLink.press('Backspace');
+  await expect(japaneseLink).toBeEmpty();
+  await japaneseLink.fill(jaUrl);
+  await addLink.last().click();
+  await page.getByLabel(/^外部 URL/).last().fill(enUrl);
+  await page.getByLabel(/^リンクの Web 承認番号/).last().fill('ISOLATED-EN-LINK');
+
+  for (const [index, title, intro, outro, url] of [
+    [0, '検証用のお知らせ', '画像の前にある段落です。', '承認済みの紹介記事', jaUrl],
+    [1, 'Isolated news preview', 'This paragraph comes before the images.', 'Approved Steam news', enUrl],
+  ] as const) {
+    const introMarkdown = `## ${title}\n\n${intro}`;
+    const end = `[${outro}](<${url}>)`;
+    const textbox = body.nth(index);
+    await textbox.fill(`${introMarkdown}\n\n${end}`);
+    await textbox.evaluate((node, caret) => (node as HTMLTextAreaElement).setSelectionRange(caret, caret), introMarkdown.length + 2);
+    const picker = page.getByLabel('本文に挿入する承認済み画像', { exact: true }).nth(index);
+    const insert = page.getByRole('button', { name: 'カーソル位置に挿入' }).nth(index);
+    const list = page.getByRole('list', { name: '本文画像の掲載順' }).nth(index);
+    await picker.selectOption('fixture-concept');
+    await insert.click();
+    await expect(textbox).toHaveValue(/news-image:fixture-concept/);
+    await picker.selectOption('fixture-hero');
+    await insert.click();
+    await expect(textbox).toHaveValue(/news-image:fixture-concept[\s\S]+news-image:fixture-hero/);
+    await list.getByRole('button', { name: '2枚目を上へ' }).click();
+    await expect(textbox).toHaveValue(/news-image:fixture-hero[\s\S]+news-image:fixture-concept/);
+    await list.getByRole('button', { name: '2枚目を取り外す' }).click();
+    await expect(textbox).not.toHaveValue(/news-image:fixture-concept/);
+    await textbox.evaluate((node, link) => {
+      const field = node as HTMLTextAreaElement;
+      const at = field.value.indexOf(link);
+      field.setSelectionRange(at, at);
+    }, end);
+    await picker.selectOption('fixture-concept');
+    await insert.click();
+    await expect(textbox).toHaveValue(new RegExp(`${intro}[\\s\\S]+news-image:fixture-hero[\\s\\S]+news-image:fixture-concept`));
+  }
+
+  await page.getByLabel(/^この言語の公開承認/).first().click();
+  await page.getByLabel(/^この言語の公開承認/).last().click();
+  await expect(page.getByLabel(/^外部 URL/).first()).toHaveValue(jaUrl);
+  await expect(page.getByLabel(/^外部 URL/).last()).toHaveValue(enUrl);
+  await body.first().scrollIntoViewIfNeeded();
+  await capture(page, 'web018-cms-news');
+  const pull = await save(page, github, 'posts', slug);
+  expect(github.files(pull.head.sha)).toEqual(['en', 'ja'].map(lang => `src/content/posts/${lang}/${slug}.md`));
+  await preview.apply(github, pull.head.sha);
+  await preview.build();
+  serveFrom(join(preview.directory, 'dist'));
+
+  for (const [lang, url] of [['ja', jaUrl], ['en', enUrl]] as const) {
+    for (const [viewport, width, height] of [['desktop', 1440, 1000], ['mobile', 390, 844]] as const) {
+      await page.setViewportSize({ width, height });
+      await page.goto(`${origin}/${lang}/news/${slug}/`);
+      const article = page.locator('.news-body');
+      const figures = article.locator('figure.news-body-image');
+      await expect(figures).toHaveCount(2);
+      for (const [position, id] of ['fixture-hero', 'fixture-concept'].entries()) {
+        const figure = figures.nth(position);
+        const image = figure.locator('img');
+        await expect(image).toHaveAttribute('src', `/media/${id}.png`);
+        await expect(image).toHaveAttribute('alt', lang === 'ja' ? `${id} の代替テキスト` : `${id} alternative text`);
+        await expect(figure.locator('figcaption')).toContainText(lang === 'ja' ? `${id} のキャプション` : `${id} caption`);
+        await expect(figure.locator('strong')).toContainText(lang === 'ja' ? '開発イメージ' : 'Development concept');
+        await image.scrollIntoViewIfNeeded();
+        await expect.poll(() => image.evaluate(node => (node as HTMLImageElement).naturalWidth)).toBe(320);
+      }
+      await expect(article.locator('a')).toHaveAttribute('href', url);
+      await expect(article.locator('p').first()).toContainText(lang === 'ja' ? '画像の前' : 'before the images');
+      await expect(article.locator('p').last().locator('a')).toHaveAttribute('href', url);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+      const screenshots = process.env.CMS_SCREENSHOT_DIR;
+      if (screenshots) await page.screenshot({
+        path: join(screenshots, `web018-${lang}-${viewport}.png`), fullPage: true, animations: 'disabled',
+      });
+    }
+  }
+
+  const path = `src/content/posts/ja/${slug}.md`;
+  const { frontmatter } = parseFrontmatter(github.raw(path, pull.head.sha)!);
+  for (const [malformed, message] of [
+    [`[英語版だけで承認された URL](<${enUrl}>)`, 'Markdown link is outside the URL allowlist'],
+    ['![](news-image:unapproved)', '承認済み素材が見つかりません'],
+  ]) {
+    await preview.seed({ [path]: fixtureMarkdown({ data: frontmatter, body: malformed }) });
+    await expect(preview.build()).rejects.toThrow(message);
+  }
+});
 
 test('rejects invalid and duplicate slugs and preserves unedited game fields', async ({ cms: { page, github }, preview }) => {
   await signIn(page);
@@ -1041,21 +1177,18 @@ test('rejects missing approval before saving and rejects invalid saved links and
   await page.getByLabel(/^公開日（/).first().fill('2026-01-01');
   const body = page.getByLabel(/^本文（/).first();
   await body.fill('[範囲外](https://example.invalid/)');
-  const pull = await save(page, github, 'posts', slug);
-  await preview.apply(github, pull.head.sha);
-  await expect(preview.build()).rejects.toThrow('Markdown link is outside the URL allowlist');
+  await page.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: '承認済み外部リンク' })).toBeVisible();
+  expect(github.writes).toEqual([]);
 
-  await expect(page.getByRole('button', { name: /ステータス.*下書き/ })).toBeVisible();
   await body.fill('[関連作品](/ja/games/fixture-existing-game/)');
   const game = page.getByLabel(/^関連作品スラッグ/).first();
   await game.fill('missing-isolated-game');
-  let previous = pull.head.sha;
-  await page.getByRole('button', { name: '保存', exact: true }).click();
-  await expect.poll(() => pull.head.sha).not.toBe(previous);
+  const pull = await save(page, github, 'posts', slug);
   await preview.apply(github, pull.head.sha);
   await expect(preview.build()).rejects.toThrow('game missing-isolated-game is missing or ineligible');
 
-  previous = pull.head.sha;
+  const previous = pull.head.sha;
   await game.press('ControlOrMeta+a');
   await game.press('Backspace');
   await expect(game).toBeEmpty();

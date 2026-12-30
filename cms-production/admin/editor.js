@@ -1,4 +1,5 @@
 import { parse as parseYaml, stringify } from 'yaml';
+import { registerNewsBody, validateNewsBody } from './news-editor.js';
 import { createMediaEditor } from './media-editor.js';
 import { isSlug } from '../../src/lib/routing.ts';
 import {
@@ -30,6 +31,11 @@ async function readMain(path, schema) {
   return schema.parse(await response.json());
 }
 
+async function readApprovedImages() {
+  const { items } = await readMain(registryPath, mediaSchema);
+  return items.filter(({ githubApproved, webApproved }) => githubApproved && webApproved);
+}
+
 const localeLabel = { ja: '日本語', en: '英語' };
 const fieldLabels = {
   title: 'タイトル', body: '本文', sortOrder: '表示順', order: '表示順', genre: 'ジャンル',
@@ -45,6 +51,7 @@ const fieldLabels = {
   footerText: 'フッター', contact: '問い合わせ先', state: '掲載状態', email: 'メールアドレス',
   question: '質問', answer: '回答', link: 'サイト内リンク', label: '表示名', path: 'パス',
   caption: 'キャプション', alt: '代替テキスト', id: 'ID',
+  externalLinks: '承認済み外部リンク', url: '外部 URL',
   ja: '日本語', en: '英語',
 };
 
@@ -71,6 +78,9 @@ function issueMessage(issue, source) {
   if (issue.message === 'Expected a valid YYYY-MM-DD date') return '実在する日付を YYYY-MM-DD 形式で入力してください。';
   if (issue.message.startsWith('Invalid slug')) return '英小文字・数字・ハイフンで最大80文字です。';
   if (issue.message === 'Expected site links') return '日英ともサイト内パスを指定してください。';
+  if (issue.message === 'Expected a safe HTTPS news URL') return '公開サイトの安全な HTTPS URL を入力してください。';
+  if (issue.message === 'Duplicate external URL') return '同じ URL は1回まで登録できます。';
+  if (issue.path.at(-1) === 'externalLinks' && issue.code === 'too_big') return '最大30件まで登録できます。';
   if (issue.message === 'Duplicate gallery ID') return '同じ素材は1回まで選択できます。';
   if (issue.message === 'Decorative alt must be empty in both languages') return '日英両方を入力するか、装飾画像なら両方とも空欄にしてください。';
   if (issue.path.at(-1) === 'email') return 'メールアドレスを正しい形式で入力してください。';
@@ -119,7 +129,7 @@ function checkAssets(assets, references, label) {
 function markdownData(collection, record, locale, assets) {
   const { body, entrySlug, __lateedOmitLocale, ...data } = record;
   const normalized = optionalFields(data, [
-    'webApprovalRef', 'releaseDate', 'heroAsset', 'storyHeading', 'gameSlug', 'publishDate', 'updatedDate', 'featuredImage',
+    'webApprovalRef', 'releaseDate', 'heroAsset', 'storyHeading', 'gameSlug', 'publishDate', 'updatedDate', 'featuredImage', 'externalLinks',
   ]);
   if (normalized.seo) normalized.seo = optionalFields(normalized.seo, ['ogImage']);
   if (collection === 'games') {
@@ -141,6 +151,13 @@ function markdownData(collection, record, locale, assets) {
   if (typeof body !== 'string' || !body.trim() || Array.from(body).length > 32_000) {
     throw new Error(`${label} — 本文は必須です（32,000文字まで）。`);
   }
+  if (collection === 'posts') {
+    try {
+      validateNewsBody(body, validated.externalLinks, assets);
+    } catch (error) {
+      throw new Error(`${label} — ${error.message}`, { cause: error });
+    }
+  }
   const result = { ...validated, body };
   // Keep the site's default when the optional field was absent from the entry.
   if (collection === 'games' && normalized.demoApproved === undefined) delete result.demoApproved;
@@ -161,14 +178,14 @@ async function saveMarkdown(entry, collection, data) {
     throw new Error('既存の保存先を確認できません。Git で変更内容を確認してください。');
   }
 
-  const { items } = await readMain(registryPath, mediaSchema);
-  const approved = new Set(items.filter(({ githubApproved, webApproved }) => githubApproved && webApproved).map(({ id }) => id));
+  const approved = new Set((await readApprovedImages()).map(({ id }) => id));
   const enPath = ['i18n', 'en', 'data'];
   const enData = entry.getIn(enPath)?.toJS() ?? {};
   const isPost = collection === 'posts';
   const savedLocales = entry.get('i18nLocales');
   const isTranslationPresent = (locale, record) => !!savedLocales?.includes(locale)
     || record.localeReady === true
+    || record.externalLinks?.length > 0
     || ['title', 'excerpt', 'seo', 'body'].some(field => !emptyObject(record[field]));
   const hasJapanese = !isPost || isTranslationPresent('ja', data);
   const hasEnglish = !isPost || isTranslationPresent('en', enData);
@@ -240,6 +257,7 @@ function registerEditor(CMS, h) {
   // Suppress Decap's built-in media UI. References use the approved registry relation.
   CMS.registerMediaLibrary({ name: 'approved-registry', init: () => ({}) });
   CMS.registerCustomFormat('site-markdown', 'md', markdownFormat);
+  registerNewsBody(CMS, h, window.createClass, readApprovedImages);
   CMS.registerWidget('read-only', ({ forID, value, classNameWrapper }) =>
     h('input', { id: forID, value: value ?? '', readOnly: true, className: classNameWrapper }));
   CMS.registerWidget('entry-slug', ({ forID, value, entry, onChange, classNameWrapper }) =>

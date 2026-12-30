@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import { relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7,7 +8,11 @@ import type { Loader } from 'astro/loaders';
 import { file, glob } from 'astro/loaders';
 import { parseFrontmatter } from 'astro/markdown';
 import { isLanguage, isSlug } from '../routing.ts';
-import { isInternalLink, isSteamUrl } from './links.ts';
+import { messages } from '../../i18n/index.ts';
+import { markdownLinkAllowed, newsImageError, newsImageId } from './news-markdown.ts';
+import { mediaSchema, newsExternalLinksSchema } from './schema.ts';
+
+const registryPath = 'src/content/media/registry.json';
 
 export function readStrictJson(source: string, path: string): Record<string, unknown> {
   const keys: Set<string>[] = [];
@@ -90,7 +95,18 @@ export function markdownCollection(collection: MarkdownCollection): Loader {
     ...loader,
     async load(context) {
       await validateMarkdownFiles(context.config.root, collection);
-      await loader.load(context);
+      if (collection !== 'posts') return loader.load(context);
+
+      // Rendered news HTML depends on the registry as well as the Markdown.
+      // Read the registry on digest generation so subsequent edits in dev also
+      // use the current registry when Astro processes the post again.
+      await loader.load({
+        ...context,
+        generateDigest: (data) => context.generateDigest({
+          data,
+          registry: readFileSync(new URL(registryPath, context.config.root), 'utf8'),
+        }),
+      });
     },
   };
 }
@@ -101,13 +117,62 @@ export const markdownRules: SatteriProcessorOptions['mdastPlugins'] = [
     const forbidden = (reason: string) => { throw new Error(`${path}: ${reason}`); };
     if (source.trim().length === 0) forbidden('Markdown body is required');
     if (Array.from(source).length > maxBodyLength) forbidden('Markdown body exceeds 32,000 characters');
+    // Use the real content path so ordinary Markdown modules and other
+    // collections cannot opt in by copying a news frontmatter field.
+    const lang = /^src\/content\/posts\/(ja|en)\/[^/]+\.md$/.exec(path)?.[1];
+    const news = lang && isLanguage(lang) && fileURL ? { lang, fileURL } : undefined;
+    let external: Set<string> | undefined;
     const verifyLink = ({ url }: { url: string }) => {
-      if (!isInternalLink(url) && !isSteamUrl(url)) forbidden('Markdown link is outside the URL allowlist');
+      if (!markdownLinkAllowed(url, external)) forbidden('Markdown link is outside the URL allowlist');
     };
+    let registry: ReturnType<typeof mediaSchema.parse> | undefined;
     return {
       name: 'site-markdown-rules',
       html: () => forbidden('Raw HTML is forbidden in Markdown'),
-      image: () => forbidden('Markdown images must use a registry field'),
+      before: (_root, { data }) => {
+        if (!news) return;
+        const links = newsExternalLinksSchema.optional().parse(data.astro?.frontmatter.externalLinks);
+        external = new Set(links?.map(({ url }) => url));
+      },
+      image: (node, context) => {
+        if (!news) return forbidden('Markdown images must use a registry field');
+        const parent = context.parent(node);
+        const standalone = parent?.type === 'paragraph' && parent.children.length === 1
+          && context.parent(parent)?.type === 'root';
+        const id = newsImageId(node.url);
+        if (id && standalone && !registry) {
+          const source = readFileSync(new URL('../../media/registry.json', news.fileURL), 'utf8');
+          registry = mediaSchema.parse(readStrictJson(source, registryPath));
+        }
+        const asset = registry?.items.find((item) => item.id === id && item.githubApproved && item.webApproved);
+        const error = newsImageError(node, standalone, () => !!asset);
+        if (error || !asset) return forbidden(error ?? 'Markdown images must use a registry field');
+
+        const { lang } = news;
+        const caption = [{ type: 'text', value: asset.caption[lang] }];
+        const concept = {
+          type: 'element', tagName: 'strong', properties: {},
+          children: [{ type: 'text', value: messages[lang].conceptNote }],
+        };
+        context.setField(parent, 'data', {
+          hName: 'figure',
+          hProperties: { className: ['media-frame', 'news-body-image'] },
+          hChildren: [
+            {
+              type: 'element', tagName: 'img',
+              properties: {
+                src: asset.path, width: asset.width, height: asset.height, alt: asset.alt[lang],
+                loading: 'lazy', decoding: 'async',
+              },
+              children: [],
+            },
+            {
+              type: 'element', tagName: 'figcaption', properties: {},
+              children: asset.kind === 'concept' ? [concept, ...caption] : caption,
+            },
+          ],
+        });
+      },
       imageReference: () => forbidden('Markdown images must use a registry field'),
       heading: ({ depth }) => { if (depth === 1) forbidden('Markdown headings must start at level 2'); },
       link: verifyLink,
