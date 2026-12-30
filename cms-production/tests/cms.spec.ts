@@ -1489,7 +1489,7 @@ test('WEB-019 registers assets, saves bilingual settings and renders the isolate
   await page.getByLabel(/^SEO 説明（日本語）/).fill('隔離テストの説明');
   await page.getByLabel(/^SEO 説明（英語）/).fill('Isolated home description');
 
-  await page.getByRole('button', { name: /追加.*SNS リンク|SNS リンク.*追加/ }).click();
+  await page.getByRole('button', { name: /Add SNS リンク|追加.*SNS リンク|SNS リンク.*追加/i }).click();
   await page.getByRole('combobox', { name: /^SNS 種別/ }).click();
   await page.getByRole('option', { name: 'X', exact: true }).click();
   const url = page.getByLabel(/^SNS プロフィール URL/);
@@ -1585,6 +1585,11 @@ test('WEB-019 registers assets, saves bilingual settings and renders the isolate
   await saveButton.click();
   await expect.poll(() => pull.head.sha).not.toBe(disabledSha);
   expect(JSON.parse(github.raw(settingsPath, pull.head.sha)!).socialLinks).toEqual([]);
+
+  await preview.seed({ [settingsPath]: JSON.stringify({ ...saved, favicon: 'unregistered-icon' }) });
+  await expect(preview.build('release')).rejects.toThrow('[favicon]: missing, unapproved or ineligible asset');
+  await preview.seed({ [settingsPath]: JSON.stringify({ ...saved, socialLinks: [{ ...saved.socialLinks[0], url: 'http://x.com/web019_fixture' }] }) });
+  await expect(preview.build('release')).rejects.toThrow('Expected an HTTPS profile URL');
 });
 
 test('WEB-017 rejects a concurrent main update and aborts before creating a ref', async ({ cms: { page, github } }) => {
