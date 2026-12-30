@@ -1,7 +1,9 @@
 import { z } from 'astro/zod';
 import { isSlug } from '../routing.ts';
-import { isInternalLink, isNewsExternalUrl } from './links.ts';
+import { isInternalLink, isNewsExternalUrl, isSocialProfileUrl, socialKinds } from './links.ts';
 import { captionLimit, imageLimit, trailerLimit } from './media-inspection.ts';
+
+import { isFaviconPng } from './site-settings.ts';
 
 const schemaVersion = z.literal(1);
 const publication = z.enum(['draft', 'ready']);
@@ -92,7 +94,20 @@ export const settingsSchema = z.strictObject({
   featuredGameSlug: slug.optional(),
   brandIntro: bilingual(300),
   footerText: bilingual(300).optional(),
-  socialLinks: z.array(z.strictObject({ kind: slug, url: z.string().min(1), label: bilingual(80) })),
+  socialLinks: z.array(z.strictObject({
+    kind: z.enum(socialKinds),
+    url: z.string().max(500),
+    label: bilingual(80),
+    enabled: boolean,
+    webApprovalRef: approvalRef,
+  }).refine(({ kind, url }) => isSocialProfileUrl(kind, url), {
+    path: ['url'], message: 'Expected an HTTPS profile URL for the selected social service',
+  })),
+  homeLogo: slug.optional(),
+  footerLogo: slug.optional(),
+  favicon: slug.optional(),
+  defaultOgImage: slug.optional(),
+  homeSeo: z.strictObject({ title: bilingual(80), description: bilingual(200) }).optional(),
   contact: z.discriminatedUnion('state', [
     z.strictObject({ state: z.literal('preparing') }),
     z.strictObject({
@@ -138,7 +153,7 @@ export const mediaSchema = z.strictObject({
   items: z.array(z.strictObject({
     id: slug,
     path: mediaPath,
-    kind: z.enum(['logo', 'concept', 'screenshot', 'illustration', 'videoPoster']),
+    kind: z.enum(['logo', 'concept', 'screenshot', 'illustration', 'videoPoster', 'favicon']),
     width: z.number().int().positive().max(10000),
     height: z.number().int().positive().max(10000),
     caption: bilingual(300),
@@ -157,7 +172,9 @@ export const mediaSchema = z.strictObject({
     if (!inspection) return !path.startsWith('/media/cms/');
     const extension = inspection.format === 'jpeg' ? 'jpg' : inspection.format;
     return githubApproved && webApproved && path === `/media/cms/${id}.${extension}`;
-  }, 'Invalid CMS media path, inspection or approval')),
+  }, 'Invalid CMS media path, inspection or approval').refine(({ kind, inspection, width, height }) =>
+    kind !== 'favicon' || !!inspection && isFaviconPng(inspection.format, width, height),
+  'Favicon must be an inspected square PNG')),
 });
 
 export const trailerCatalogSchema = z.record(slug, z.strictObject({

@@ -1,6 +1,7 @@
 import { parse as parseYaml, stringify } from 'yaml';
 import { registerNewsBody, validateNewsBody } from './news-editor.js';
 import { createMediaEditor } from './media-editor.js';
+import { canUseSiteAsset, invalidSiteAsset, siteAssetLabels } from '../../src/lib/content/site-settings.ts';
 import { isSlug } from '../../src/lib/routing.ts';
 import {
   faqSchema, gameSchema, gameShared, legalSchema, mediaSchema, postSchema, postShared, settingsSchema,
@@ -52,6 +53,9 @@ const fieldLabels = {
   question: '質問', answer: '回答', link: 'サイト内リンク', label: '表示名', path: 'パス',
   caption: 'キャプション', alt: '代替テキスト', id: 'ID',
   externalLinks: '承認済み外部リンク', url: '外部 URL',
+  socialLinks: 'SNS リンク', 'socialLinks.kind': 'SNS 種別', 'socialLinks.url': 'SNS プロフィール URL',
+  homeSeo: 'トップページ SEO', 'homeSeo.title': 'SEO タイトル', 'homeSeo.description': 'SEO 説明',
+  ...siteAssetLabels,
   ja: '日本語', en: '英語',
 };
 
@@ -79,6 +83,9 @@ function issueMessage(issue, source) {
   if (issue.message.startsWith('Invalid slug')) return '英小文字・数字・ハイフンで最大80文字です。';
   if (issue.message === 'Expected site links') return '日英ともサイト内パスを指定してください。';
   if (issue.message === 'Expected a safe HTTPS news URL') return '公開サイトの安全な HTTPS URL を入力してください。';
+  if (issue.message === 'Expected an HTTPS profile URL for the selected social service') {
+    return '選択した SNS のプロフィールに対応する安全な HTTPS URL を入力してください。';
+  }
   if (issue.message === 'Duplicate external URL') return '同じ URL は1回まで登録できます。';
   if (issue.path.at(-1) === 'externalLinks' && issue.code === 'too_big') return '最大30件まで登録できます。';
   if (issue.message === 'Duplicate gallery ID') return '同じ素材は1回まで選択できます。';
@@ -216,11 +223,18 @@ async function saveMarkdown(entry, collection, data) {
 async function saveJson(collection, data) {
   switch (collection) {
     case 'settings': {
-      const normalized = optionalFields(data, ['featuredGameSlug']);
-      if (emptyObject(normalized.footerText)) delete normalized.footerText;
+      const normalized = optionalFields(data, ['featuredGameSlug', ...Object.keys(siteAssetLabels)]);
+      for (const field of ['footerText', 'homeSeo']) {
+        if (emptyObject(normalized[field])) delete normalized[field];
+      }
+      normalized.socialLinks = (data.socialLinks ?? []).map(link => ({ enabled: false, ...link }));
       normalized.contact = optionalFields(data.contact, ['email', 'webApprovalRef']);
       const settings = parse(settingsSchema, normalized, 'サイト設定');
-      if (settings.socialLinks.length) throw new Error('承認済みの SNS リンクはありません。');
+      if (Object.keys(siteAssetLabels).some(field => settings[field] !== undefined)) {
+        const approved = new Map((await readApprovedImages()).map(item => [item.id, item]));
+        const invalid = invalidSiteAsset(settings, approved);
+        if (invalid) throw new Error(`サイト設定 — ${siteAssetLabels[invalid.field]}：用途に合う承認済み素材が見つかりません (${invalid.id})。`);
+      }
       return settings;
     }
     case 'faq': {
@@ -253,10 +267,47 @@ async function saveJson(collection, data) {
   }
 }
 
+function registerSiteAsset(CMS, h) {
+  // Share one request for the four controls. Save always rereads main.
+  let loading;
+  CMS.registerWidget('site-asset', window.createClass({
+    getInitialState() {
+      return { images: undefined, error: false };
+    },
+    componentDidMount() {
+      this.active = true;
+      loading ??= readApprovedImages().finally(() => { loading = undefined; });
+      loading.then(
+        images => { if (this.active) this.setState({ images }); },
+        () => { if (this.active) this.setState({ error: true }); },
+      );
+    },
+    componentWillUnmount() {
+      this.active = false;
+    },
+    render() {
+      const { field, forID, value, onChange, classNameWrapper } = this.props;
+      const { images, error } = this.state;
+      const eligible = (images ?? []).filter(asset => canUseSiteAsset(field.get('name'), asset));
+      return h('select', {
+        id: forID, className: classNameWrapper, value: value ?? '', disabled: !images,
+        onChange: event => onChange(event.target.value),
+      }, [
+        h('option', { key: '', value: '' }, error ? '素材を取得できません。再読込してください。'
+          : images ? '未設定' : '承認済み素材を読み込み中…'),
+        ...(value && !eligible.some(asset => asset.id === value)
+          ? [h('option', { key: value, value }, images ? `${value}（選択不可）` : value)] : []),
+        ...eligible.map(({ id, caption }) => h('option', { key: id, value: id }, `${id} · ${caption.ja}`)),
+      ]);
+    },
+  }));
+}
+
 function registerEditor(CMS, h) {
   // Suppress Decap's built-in media UI. References use the approved registry relation.
   CMS.registerMediaLibrary({ name: 'approved-registry', init: () => ({}) });
   CMS.registerCustomFormat('site-markdown', 'md', markdownFormat);
+  registerSiteAsset(CMS, h);
   registerNewsBody(CMS, h, window.createClass, readApprovedImages);
   CMS.registerWidget('read-only', ({ forID, value, classNameWrapper }) =>
     h('input', { id: forID, value: value ?? '', readOnly: true, className: classNameWrapper }));

@@ -29,6 +29,12 @@ export function getMedia(assetId: string | undefined, lang: Language, content: S
   return { path, width, height, kind, alt: alt[lang], caption: caption[lang] };
 }
 
+export function getBrandLogo(field: 'homeLogo' | 'footerLogo', lang: Language, content: SiteContent) {
+  const fallback = field === 'homeLogo' ? 'brand-logo-ivory' : 'brand-logo-navy';
+  const logo = getMedia(content.settings[field] ?? fallback, lang, content);
+  return logo?.kind === 'logo' ? logo : undefined;
+}
+
 export interface GameSummary {
   slug: string;
   lang: Language;
@@ -229,7 +235,9 @@ export function getSettings(lang: Language, content: SiteContent): SiteSettingsV
     brandIntro: content.settings.brandIntro[lang],
     footerText: content.settings.footerText?.[lang],
     featuredGameSlug: content.settings.featuredGameSlug,
-    socialLinks: [],
+    socialLinks: content.settings.socialLinks
+      .filter(({ enabled }) => enabled)
+      .map(({ url, label }) => ({ href: url, label: label[lang] })),
   };
 }
 

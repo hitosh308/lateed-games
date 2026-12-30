@@ -8,7 +8,7 @@ import MediaFrame from '../../components/shared/MediaFrame.astro';
 import Section from '../../components/shared/Section.astro';
 import { languages, messages } from '../../i18n';
 import SiteLayout from '../../layouts/SiteLayout.astro';
-import { getGames, getLatestPosts, getMedia, getSettings, loadSiteContent } from '../../lib/content';
+import { getBrandLogo, getGames, getLatestPosts, getSettings, loadSiteContent } from '../../lib/content';
 import { routePath } from '../../lib/routing';
 import { makePageMeta } from '../../lib/seo';
 import '../../components/brand/brand.css';
@@ -24,8 +24,7 @@ const featured = games.find((game) => game.slug === settings.featuredGameSlug) ?
 const trailer = featured && getGameTrailer(featured.slug, lang, content);
 const latest = getLatestPosts(lang, content);
 const preview = content.options.mode === 'preview';
-const media = getMedia('brand-logo-ivory', lang, content);
-const logo = media?.kind === 'logo' ? media : undefined;
+const logo = getBrandLogo('homeLogo', lang, content);
 const dateFormat = new Intl.DateTimeFormat(lang, { dateStyle: 'medium', timeZone: 'UTC' });
 const labels = brandLabels[lang];
 ---

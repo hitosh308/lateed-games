@@ -28,8 +28,8 @@ export function fixtureImage(id: string, kind: MediaItem['kind'], decorative = f
   };
 }
 
-export function fixtureImageBytes({ width, height }: MediaItem) {
-  return sharp({ create: { width, height, channels: 3, background: '#274a58' } }).png().toBuffer();
+export function fixtureImageBytes({ width, height }: MediaItem, background = '#274a58') {
+  return sharp({ create: { width, height, channels: 3, background } }).png().toBuffer();
 }
 
 export async function copyMediaFixtureProject(root: string, target: string) {

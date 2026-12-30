@@ -1,3 +1,4 @@
+import { isFaviconPng, isLogoOriginal } from '../../src/lib/content/site-settings.ts';
 import { isSlug } from '../../src/lib/routing.ts';
 import { mediaSchema, mediaSubmissionSchema, trailerCatalogSchema } from '../../src/lib/content/schema.ts';
 import {
@@ -141,7 +142,7 @@ export function createMediaEditor() {
         + input('id', 'required maxlength="80"')
         + select('kind', [
           ['concept', 'コンセプト'], ['screenshot', 'スクリーンショット'],
-          ['illustration', 'イラスト'], ['videoPoster', '動画サムネイル'], ['logo', 'サイトロゴ'],
+          ['illustration', 'イラスト'], ['videoPoster', '動画サムネイル'], ['logo', 'サイトロゴ'], ['favicon', 'ファビコン'],
         ])
         + input('captionJa', 'required maxlength="300"') + input('captionEn', 'required maxlength="300"')
         + input('altJa', 'maxlength="300"') + input('altEn', 'maxlength="300"');
@@ -243,9 +244,11 @@ export function createMediaEditor() {
       const kind = text('kind');
       if (!isSlug(id)) throw new Error('素材 ID は英小文字・数字・ハイフンで指定してください。');
       if (state.registry.items.some(item => item.id === id)) throw new Error('素材 ID は登録済みです。');
-      if (kind === 'logo' && (info.width !== 1700 || info.height !== 1050
-        || state.registry.items.filter(item => item.kind === 'logo').length >= 2)) {
-        throw new Error('サイトロゴは 1700 × 1050 の画像を 2 点まで登録できます。');
+      if (kind === 'logo' && !isLogoOriginal(info.width, info.height)) {
+        throw new Error('サイトロゴには 1700 × 1050 の原本を選択してください。');
+      }
+      if (kind === 'favicon' && !isFaviconPng(info.format, info.width, info.height)) {
+        throw new Error('ファビコンには正方形の PNG を選択してください（32～512px を推奨）。');
       }
       const path = `/media/cms/${id}.${imageExtensions[info.format]}`;
       const { approvedBy, recordedAt, ...approvalRefs } = submission;
