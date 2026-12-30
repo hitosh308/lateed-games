@@ -36,10 +36,10 @@ Steam URL は `https://store.steampowered.com/app/{数値ID}/` の形式です�
 
 ### 設定・FAQ・素材
 
-- `brandIntro`、任意の `footerText`、FAQ の `question`／`answer`、素材の `alt`／`caption` は `{ ja, en }` のプレーンテキストです。FAQ の `link` を使う場合は `label` と `path` をそれぞれ日英で指定します。許可する SNS・外部 FAQ リンクは個別承認後に追加します。初期の `socialLinks` は空配列です。
+- `brandIntro`、任意の `footerText`、FAQ の `question`／`answer`、素材の `alt`／`caption` は `{ ja, en }` のプレーンテキストです。FAQ の `link` を使う場合は `label` と `path` をそれぞれ日英で指定します。許可する SNS・外部 FAQ リンクは個別承認後に追加します。初期の `socialLinks` は空配列です。CMS 保存時と静的ビルド時に、掲載停止中の行も含めて同一 SNS プロフィールの重複を拒否します。同じ種別の複数アカウントを登録できます。比較時は許可ホストの別表記、パス末尾のスラッシュ、ハンドルの大文字・小文字を同一視します。YouTube のチャンネル ID は大文字・小文字を区別します。
 - `settings.featuredGameSlug` は公開候補の作品を参照します。連絡先は初期状態 `{ "state": "preparing" }`。 `available` には承認と到達確認を済ませた `email`、`webApprovalRef` が必要です。
-- 素材の種類は `logo`、`concept`、`screenshot`、`illustration`、`videoPoster` です。`licenseRecordId`、`githubApproved`、`webApproved`、`githubApprovalRef`、`webApprovalRef` が必要です。装飾画像の空の alt は日英とも明示します。コンセプト画像には画面上で開発イメージと表示します。
-- 承認済み実ファイルを `public/media/` に置き、正規化された `/media/…` のパスを登録します。許可形式は PNG、JPEG、WebP、AVIF。1ファイル8 MiB、縦横各10,000px、合計4,000万画素を上限とします。実ファイルの形式、寸法、デコード、単一フレームを検査します。未登録ファイルとシンボリックリンクはビルドを失敗させます。ロゴ原本は1700×1050、最大2点。濃紺版のフッターロゴは ID `brand-logo-navy` を使用します。
+- 素材の種類は `logo`、`concept`、`screenshot`、`illustration`、`videoPoster`、`favicon` です。`licenseRecordId`、`githubApproved`、`webApproved`、`githubApprovalRef`、`webApprovalRef` が必要です。装飾画像の空の alt は日英とも明示します。コンセプト画像には画面上で開発イメージと表示します。
+- 承認済み実ファイルを `public/media/` に置き、正規化された `/media/…` のパスを登録します。許可形式は PNG、JPEG、WebP、AVIF。1ファイル8 MiB、縦横各10,000px、合計4,000万画素を上限とします。実ファイルの形式、寸法、デコード、単一フレームを検査します。未登録ファイルとシンボリックリンクはビルドを失敗させます。ロゴ原本は1700×1050。登録済み原本を保持し、トップ用とフッター用を個別に指定できます。未設定時のフッターロゴは `brand-logo-navy` です。ファビコンは検査済みの正方形 PNG を素材レジストリに登録します。
 
 ## 後続ページのインターフェース
 

@@ -68,7 +68,18 @@ jobs:
             sudo apt-get update
             sudo apt-get install -y --no-install-recommends ffmpeg
           fi
-      - run: npx playwright test -c cms-production/playwright.config.ts --reporter=dot,github
+      - name: Verify packaged CMS in Chromium
+        env:
+          CMS_SCREENSHOT_DIR: ${{ runner.temp }}/web019-screenshots
+        run: |
+          mkdir -p "$CMS_SCREENSHOT_DIR"
+          npx playwright test -c cms-production/playwright.config.ts --reporter=dot,github
+      - name: Upload WEB-019 screenshots
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: web019-screenshots
+          path: ${{ runner.temp }}/web019-screenshots/web019-*.png
 
   verify-cms-webkit:
     runs-on: ubuntu-latest

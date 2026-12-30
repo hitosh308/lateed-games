@@ -1406,6 +1406,269 @@ test('WEB-017 validates images before sending and creates one approved image PR'
   expect(await preview.page('ja/games/fixture-existing-game')).toContain('/media/cms/approved-fixture.png');
 });
 
+test('WEB-019-FIX01 rejects duplicate SNS profiles and saves different accounts of the same kind', async ({
+  cms: { page, github }, preview,
+}) => {
+  const settingsPath = 'src/content/settings/site.json';
+  const initial = settingsSchema.parse(JSON.parse(github.raw(settingsPath)!));
+  const first = {
+    kind: 'x', url: 'https://x.com/web019_fixture', enabled: true,
+    label: { ja: '隔離テスト 1', en: 'SNS fixture 1' }, webApprovalRef: 'FIXTURE-SNS-01',
+  } as const;
+  github.replaceMain(settingsPath, JSON.stringify({ ...initial, socialLinks: [first] }));
+
+  await signIn(page);
+  await page.getByTestId('settings').click();
+  await page.locator('a[href="#/collections/settings/entries/site"]').click();
+  await page.getByRole('button', { name: /Add SNS リンク|追加.*SNS リンク|SNS リンク.*追加/i }).click();
+  await page.getByRole('combobox', { name: /^SNS 種別/ }).last().click();
+  await page.getByRole('option', { name: 'X', exact: true }).click();
+  const second = {
+    ...first, url: 'https://twitter.com/WEB019_FIXTURE/', label: { ja: '隔離テスト 2', en: 'SNS fixture 2' },
+    webApprovalRef: 'FIXTURE-SNS-02',
+  };
+  const url = page.getByLabel(/^SNS プロフィール URL/).last();
+  await url.fill(second.url);
+  await page.getByLabel(/^SNS 表示名（日本語）/).last().fill(second.label.ja);
+  await page.getByLabel(/^SNS 表示名（英語）/).last().fill(second.label.en);
+  await page.getByLabel(/^SNS の Web 承認番号/).last().fill(second.webApprovalRef);
+
+  const saveButton = page.getByRole('button', { name: '保存', exact: true });
+  const error = page.getByRole('alert').filter({ hasText: /2件目.*同じ SNS プロフィールは1回まで登録できます/ });
+  const toggle = page.getByRole('switch', { name: /^SNS の掲載/ }).last();
+  await expect(toggle).toHaveAttribute('aria-checked', 'false');
+  await saveButton.click();
+  await expect(error).toBeVisible();
+  await toggle.click();
+  await saveButton.click();
+  await expect(error).toHaveCount(2);
+  expect(github.writes).toEqual([]);
+
+  const distinct = { ...second, url: 'https://x.com/web019_second' };
+  await url.press('ControlOrMeta+a');
+  await url.press('Backspace');
+  await url.fill(distinct.url);
+  const pull = await save(page, github, 'settings', 'site');
+  expect(github.files(pull.head.sha)).toEqual([settingsPath]);
+  expect(JSON.parse(github.raw(settingsPath, pull.head.sha)!)).toEqual({ ...initial, socialLinks: [first, distinct] });
+
+  await preview.apply(github, pull.head.sha);
+  await preview.build('release');
+  for (const lang of ['ja', 'en'] as const) {
+    const html = await preview.page(lang);
+    for (const link of [first, distinct]) expect(html).toContain(`href="${link.url}" rel="external">${link.label[lang]}</a>`);
+  }
+  for (const enabled of [true, false]) {
+    await preview.seed({ [settingsPath]: JSON.stringify({ ...initial, socialLinks: [first, { ...second, enabled }] }) });
+    await expect(preview.build('release')).rejects.toThrow('Duplicate social profile');
+  }
+});
+
+test('WEB-019 registers assets, saves bilingual settings and renders the isolated release', async ({
+  cms: { page, github, serveFrom }, preview,
+}) => {
+  const registryPath = 'src/content/media/registry.json';
+  const settingsPath = 'src/content/settings/site.json';
+  const initial = settingsSchema.parse(JSON.parse(github.raw(settingsPath)!));
+  const registry = mediaSchema.parse(JSON.parse(github.raw(registryPath)!));
+  const navy = fixtureImage('brand-logo-navy', 'logo', true);
+  registry.items.push(navy);
+  const navyBytes = await fixtureImageBytes(navy, '#19253d');
+  github.replaceMain(registryPath, JSON.stringify(registry));
+  github.seedMain('public' + navy.path, navyBytes);
+  await preview.seed({ [registryPath]: JSON.stringify(registry), ['public' + navy.path]: navyBytes });
+
+  const logoId = 'fixture-new-logo';
+  const iconId = 'fixture-site-icon';
+  for (const [kind, id, dimensions] of [
+    ['logo', logoId, { width: 1700, height: 1050 }],
+    ['favicon', iconId, { width: 64, height: 64 }],
+  ] as const) {
+    const dialog = await mediaDialog(page);
+    const shaBefore = github.writes.length;
+    const fixture = { ...fixtureImage(id, kind, true), ...dimensions };
+    const bytes = await fixtureImageBytes(fixture, '#36665f');
+    const file = dialog.getByLabel('画像ファイル');
+    const inspect = dialog.getByRole('button', { name: 'ファイルを確認' });
+    const submit = dialog.getByRole('button', { name: '登録 PR を作成' });
+    await dialog.getByLabel('種別').selectOption(kind);
+    await dialog.getByLabel('素材 ID', { exact: true }).fill(id);
+    await dialog.getByLabel('日本語キャプション').fill('隔離テスト素材');
+    await dialog.getByLabel('英語キャプション').fill('Isolated fixture asset');
+
+    if (kind === 'favicon') {
+      const rectangle = await fixtureImageBytes({ ...fixture, height: 32 });
+      await file.setInputFiles({ name: 'rectangle.png', mimeType: 'image/png', buffer: rectangle });
+      await inspect.click();
+      await expect(dialog.getByRole('status')).toContainText('検査が完了');
+      await mediaApproval(dialog);
+      await submit.click();
+      await expect(dialog.getByRole('status')).toContainText('正方形の PNG');
+      expect(github.writes).toHaveLength(shaBefore);
+    }
+    await file.setInputFiles({ name: id + '.png', mimeType: 'image/png', buffer: bytes });
+    await inspect.click();
+    await expect(dialog.getByRole('status')).toContainText('検査が完了');
+    await mediaApproval(dialog);
+    const prior = JSON.parse(github.raw(registryPath)!);
+    await submit.click();
+    await expect(dialog.getByRole('link', { name: '登録 PR を開く' })).toBeVisible();
+    const pull = github.pulls[0]!;
+    const assetPath = `public/media/cms/${id}.png`;
+    expect(github.files(pull.head.sha)).toEqual([assetPath, registryPath]);
+    const { items } = mediaSchema.parse(JSON.parse(github.raw(registryPath, pull.head.sha)!));
+    expect(items.slice(0, -1)).toEqual(prior.items);
+    expect(items.at(-1)).toMatchObject({
+      id, kind, ...dimensions, githubApprovalRef: 'FIXTURE-GH', webApprovalRef: 'FIXTURE-WEB',
+      inspection: { format: 'png', sha256: createHash('sha256').update(bytes).digest('hex') },
+    });
+    await preview.apply(github, pull.head.sha);
+    github.mergeFixturePull(pull);
+  }
+
+  await signIn(page);
+  await page.getByTestId('settings').click();
+  await page.locator('a[href="#/collections/settings/entries/site"]').click();
+  const saveButton = page.getByRole('button', { name: '保存', exact: true });
+  const validation = page.getByRole('alert');
+  const footer = page.getByLabel('フッター用ロゴ (任意)', { exact: true });
+  const icon = page.getByLabel('ファビコン (任意)', { exact: true });
+  await expect(icon.locator('option')).toHaveCount(2);
+  await page.getByLabel('トップ用ロゴ (任意)', { exact: true }).selectOption(logoId);
+  await footer.selectOption('brand-logo-ivory');
+  await icon.selectOption(iconId);
+  await page.getByLabel('サイト共通 OGP 画像 (任意)', { exact: true }).selectOption('fixture-concept');
+
+  await page.getByLabel('SEO タイトル（日本語） (条件付き必須)', { exact: true }).fill('隔離テストのタイトル');
+  await saveButton.click();
+  await expect(validation.filter({ hasText: /トップページ SEO.*必須項目/ })).toBeVisible();
+  expect(github.pulls).toHaveLength(0);
+  await page.getByLabel(/^SEO タイトル（英語）/).fill('Isolated home title');
+  await page.getByLabel(/^SEO 説明（日本語）/).fill('隔離テストの説明');
+  await page.getByLabel(/^SEO 説明（英語）/).fill('Isolated home description');
+
+  await page.getByRole('button', { name: /Add SNS リンク|追加.*SNS リンク|SNS リンク.*追加/i }).click();
+  await page.getByRole('combobox', { name: /^SNS 種別/ }).click();
+  await page.getByRole('option', { name: 'X', exact: true }).click();
+  const url = page.getByLabel(/^SNS プロフィール URL/);
+  const socialUrl = 'https://x.com/web019_fixture';
+  await url.fill('https://x.com.example.invalid/web019_fixture');
+  await page.getByLabel(/^SNS 表示名（日本語）/).fill('隔離テスト SNS');
+  await page.getByLabel(/^SNS 表示名（英語）/).fill('Fixture social link');
+  const approval = page.getByLabel(/^SNS の Web 承認番号/);
+  await expect(approval).toHaveAccessibleName('SNS の Web 承認番号 (必須)');
+  await approval.fill('FIXTURE-SNS-WEB');
+  const enabled = page.getByRole('switch', { name: /^SNS の掲載/ });
+  await expect(enabled).toHaveAttribute('aria-checked', 'false');
+  await enabled.click();
+  await saveButton.click();
+  await expect(validation.filter({ hasText: /選択した SNS のプロフィール/ })).toBeVisible();
+  expect(github.pulls).toHaveLength(0);
+  // Decap restores the cursor on nested text fields when they first gain focus.
+  await url.press('ControlOrMeta+a');
+  await url.press('Backspace');
+  await expect(url).toBeEmpty();
+  await url.fill(socialUrl);
+
+  const current = github.raw(registryPath)!;
+  const withoutIcon = mediaSchema.parse(JSON.parse(current));
+  withoutIcon.items = withoutIcon.items.filter(({ id }) => id !== iconId);
+  github.replaceMain(registryPath, JSON.stringify(withoutIcon));
+  const writesBefore = github.writes.length;
+  await expect(icon).toHaveValue(iconId);
+  await saveButton.click();
+  await expect(validation.filter({ hasText: /ファビコン.*承認済み素材が見つかりません/ })).toBeVisible().catch(async error => {
+    throw new Error(`${error.message}
+CMS alerts: ${(await validation.allTextContents()).join(' | ')}`);
+  });
+  expect(github.writes).toHaveLength(writesBefore);
+  github.replaceMain(registryPath, current);
+
+  await enabled.scrollIntoViewIfNeeded();
+  await capture(page, 'web019-cms-pc');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await enabled.scrollIntoViewIfNeeded();
+  await capture(page, 'web019-cms-mobile');
+  const pull = await save(page, github, 'settings', 'site');
+  expect(github.files(pull.head.sha)).toEqual([settingsPath]);
+  const saved = settingsSchema.parse(JSON.parse(github.raw(settingsPath, pull.head.sha)!));
+  expect(saved).toEqual({
+    ...initial, homeLogo: logoId, footerLogo: 'brand-logo-ivory', favicon: iconId, defaultOgImage: 'fixture-concept',
+    homeSeo: {
+      title: { ja: '隔離テストのタイトル', en: 'Isolated home title' },
+      description: { ja: '隔離テストの説明', en: 'Isolated home description' },
+    },
+    socialLinks: [{ kind: 'x', url: socialUrl, enabled: true, label: { ja: '隔離テスト SNS', en: 'Fixture social link' },
+      webApprovalRef: 'FIXTURE-SNS-WEB' }],
+  });
+  await preview.apply(github, pull.head.sha);
+  await preview.build('release');
+  serveFrom(join(preview.directory, 'dist'));
+
+  const publicPage = await page.context().newPage();
+  for (const [size, width, height] of [['pc', 1440, 960], ['mobile', 390, 844]] as const) {
+    await publicPage.setViewportSize({ width, height });
+    for (const lang of ['ja', 'en'] as const) {
+      await publicPage.goto(origin + `/${lang}/`);
+      await expect(publicPage).toHaveTitle(saved.homeSeo!.title[lang] + ' | LATEED GAMES');
+      await expect(publicPage.locator('meta[name=description]')).toHaveAttribute('content', saved.homeSeo!.description[lang]);
+      await expect(publicPage.locator('meta[property="og:image"]')).toHaveAttribute('content', origin + '/media/fixture-concept.png');
+      await expect(publicPage.locator('link[rel=icon]')).toHaveAttribute('href', `/media/cms/${iconId}.png`);
+      await expect(publicPage.locator('.brand-logo img')).toHaveAttribute('src', `/media/cms/${logoId}.png`);
+      await expect(publicPage.locator('.site-footer .wordmark img')).toHaveAttribute('src', '/media/brand-logo-ivory.png');
+      const link = publicPage.getByRole('link', { name: saved.socialLinks[0]!.label[lang] });
+      await expect(link).toHaveAttribute('href', socialUrl);
+      expect(await publicPage.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+      await capture(publicPage, `web019-${lang}-${size}-top`);
+      await link.scrollIntoViewIfNeeded();
+      await capture(publicPage, `web019-${lang}-${size}-footer`);
+    }
+  }
+  await publicPage.goto(origin + '/en/games/fixture-existing-game/');
+  await expect(publicPage.locator('meta[property="og:image"]')).toHaveAttribute('content', origin + '/media/fixture-hero.png');
+  await expect(publicPage.locator('link[rel=icon]')).toHaveAttribute('sizes', '64x64');
+  await publicPage.close();
+
+  await expect(page.getByRole('button', { name: /ステータス.*下書き/ })).toBeVisible();
+  // Scope the unlabeled Decap controls to the first list item's toolbar.
+  const socialRowButtons = page.locator('[id^="socialLinks-field-"] > :last-child > :first-child > :first-child > button');
+  await expect(socialRowButtons).toHaveCount(2);
+  if (!(await url.isVisible())) await socialRowButtons.first().click();
+  const firstSha = pull.head.sha;
+  const changedUrl = 'https://x.com/web019_second';
+  await url.press('ControlOrMeta+a');
+  await url.press('Backspace');
+  await url.fill(changedUrl);
+  await approval.press('ControlOrMeta+a');
+  await approval.press('Backspace');
+  await approval.fill('FIXTURE-SNS-WEB-02');
+  await enabled.click();
+  await footer.selectOption('');
+  await saveButton.click();
+  await expect.poll(() => pull.head.sha).not.toBe(firstSha);
+  const disabledSha = pull.head.sha;
+  const { footerLogo, ...disabled } = settingsSchema.parse(JSON.parse(github.raw(settingsPath, disabledSha)!));
+  expect(footerLogo).toBeUndefined();
+  expect(disabled.socialLinks).toEqual([{
+    ...saved.socialLinks[0], url: changedUrl, webApprovalRef: 'FIXTURE-SNS-WEB-02', enabled: false,
+  }]);
+  await preview.apply(github, disabledSha);
+  await preview.build('release');
+  const hidden = await preview.page('en');
+  expect(hidden).not.toContain(changedUrl);
+  expect(hidden).toContain('/media/brand-logo-navy.png');
+
+  await socialRowButtons.last().click();
+  await saveButton.click();
+  await expect.poll(() => pull.head.sha).not.toBe(disabledSha);
+  expect(JSON.parse(github.raw(settingsPath, pull.head.sha)!).socialLinks).toEqual([]);
+
+  await preview.seed({ [settingsPath]: JSON.stringify({ ...saved, favicon: 'unregistered-icon' }) });
+  await expect(preview.build('release')).rejects.toThrow('[favicon]: missing, unapproved or ineligible asset');
+  await preview.seed({ [settingsPath]: JSON.stringify({ ...saved, socialLinks: [{ ...saved.socialLinks[0], url: 'http://x.com/web019_fixture' }] }) });
+  await expect(preview.build('release')).rejects.toThrow('Expected an HTTPS profile URL');
+});
+
 test('WEB-017 rejects a concurrent main update and aborts before creating a ref', async ({ cms: { page, github } }) => {
   const dialog = await mediaDialog(page);
   const bytes = await fixtureImageBytes({ ...fixtureImage('competing-fixture', 'concept'), width: 301 });

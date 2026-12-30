@@ -3,6 +3,7 @@ import { languages, type Language } from '../../i18n/index.ts';
 import { isLanguage, isSlug } from '../routing.ts';
 import type { BuildOptions } from './build-mode.ts';
 import { isDemoUrl, isSteamUrl } from './links.ts';
+import { invalidSiteAsset, isLogoOriginal } from './site-settings.ts';
 import { gameShared, isIsoDate, postShared, type FaqItem, type GameData, type LegalData, type MediaItem, type PostData, type Settings } from './schema.ts';
 
 export interface Localized<T, Body> {
@@ -92,11 +93,10 @@ export function validateContent<Body>(input: ContentInput<Body>, options: BuildO
   uniqueBy(input.media, (item) => item.path, mediaPath, 'path');
   for (const asset of input.media) {
     if (!asset.githubApproved || !asset.webApproved) fail(mediaPath, asset.id, 'GitHub and Web approval are required');
-    if (asset.kind === 'logo' && (asset.width !== 1700 || asset.height !== 1050)) {
+    if (asset.kind === 'logo' && !isLogoOriginal(asset.width, asset.height)) {
       fail(mediaPath, asset.id, 'logo must have the 1700 × 1050 original dimensions');
     }
   }
-  if (input.media.filter(({ kind }) => kind === 'logo').length > 2) fail(mediaPath, 'kind', 'at most two logo originals');
 
   function asset(id: string | undefined, path: string, field: string) {
     if (id !== undefined && !media.has(id)) fail(path, field, `unknown asset ${id}`);
@@ -163,7 +163,8 @@ export function validateContent<Body>(input: ContentInput<Body>, options: BuildO
 
   const settingsPath = 'src/content/settings/site.json';
   gameRef(input.settings.featuredGameSlug, settingsPath, 'featuredGameSlug', true);
-  if (input.settings.socialLinks.length) fail(settingsPath, 'socialLinks', 'no social hosts are approved yet');
+  const invalidAsset = invalidSiteAsset(input.settings, media);
+  if (invalidAsset) fail(settingsPath, invalidAsset.field, `missing, unapproved or ineligible asset ${invalidAsset.id}`);
 
   const faqPath = 'src/content/support/faq.json';
   const faq = uniqueBy(input.faq, (item) => item.id, faqPath, 'id');

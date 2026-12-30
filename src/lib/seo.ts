@@ -2,7 +2,7 @@ import { alternateLanguage, languages, messages, type Language } from '../i18n/i
 import { localPath, routePath, siteOrigin, type LocalPage, type Route } from './routing.ts';
 import type { BuildMode } from './content/build-mode.ts';
 import type { SiteContent } from './content/validate.ts';
-import { getGame, getMedia, getPost, getPrivacy } from './content/views.ts';
+import { getBrandLogo, getGame, getMedia, getPost, getPrivacy } from './content/views.ts';
 
 export interface PageMeta {
   title: string;
@@ -57,15 +57,16 @@ export function makePageMeta(route: Route, content: SiteContent, mode: BuildMode
   const seo = route.kind === 'game' ? game?.seo
     : route.kind === 'privacy' ? getPrivacy(lang, content)?.seo
     : post?.kind === 'published' ? post.post.seo : undefined;
-  const title = seo?.title ?? titles[route.kind];
-  const logo = getMedia('brand-logo-navy', lang, content);
+  const homeSeo = route.kind === 'home' ? content.settings.homeSeo : undefined;
+  const title = seo?.title ?? homeSeo?.title[lang] ?? titles[route.kind];
   const image = noindex ? undefined
     : getMedia(seo?.ogImage, lang, content) ?? game?.hero
       ?? (post?.kind === 'published' ? post.post.image : undefined)
-      ?? (logo?.kind === 'logo' ? logo : undefined);
+      ?? getMedia(content.settings.defaultOgImage, lang, content)
+      ?? getBrandLogo('footerLogo', lang, content);
   return {
     title: title === siteName ? title : `${title} | ${siteName}`,
-    description: seo?.description ?? ui.descriptions[route.kind],
+    description: seo?.description ?? homeSeo?.description[lang] ?? ui.descriptions[route.kind],
     noindex,
     canonical: noindex ? undefined : siteOrigin + ('lang' in route ? localPath(route) : '/'),
     alternates: noindex ? [] : getLocaleAlternates(route, content),

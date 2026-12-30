@@ -161,7 +161,49 @@ collections:
             fields:
               - { label: 日本語, name: ja, widget: text, required: false, lateed_requirement: 条件付き必須, hint: 'フッターを設定する場合は日英両方を入力。最大300文字。' }
               - { label: English, name: en, widget: text, required: false, lateed_requirement: 条件付き必須, hint: 'フッターを設定する場合は日英両方を入力。最大300文字。' }
-          - { label: SNS リンク, name: socialLinks, widget: hidden, default: [] }
+          - label: SNS リンク
+            name: socialLinks
+            widget: list
+            default: []
+            required: false
+            label_singular: SNS リンク
+            summary: '{{fields.label.ja}} · {{fields.kind}}'
+            hint: '追加したリンクには、掲載状態にかかわらず表示名と Web 承認番号が必要です。掲載をオフにするとフッターから非表示になります。'
+            fields:
+              - { label: SNS 種別, name: kind, widget: select, options: [{ label: X, value: x }, { label: Instagram, value: instagram }, { label: YouTube, value: youtube }, { label: Bluesky, value: bluesky }] }
+              - { label: SNS プロフィール URL, name: url, widget: string, hint: '選択したサービスの公式プロフィールの HTTPS URL。投稿 URL、クエリ、フラグメントは使用できません。' }
+              - label: SNS 表示名
+                name: label
+                widget: object
+                fields:
+                  - { label: SNS 表示名（日本語）, name: ja, widget: string, hint: '最大80文字。' }
+                  - { label: SNS 表示名（英語）, name: en, widget: string, hint: '最大80文字。' }
+              - { label: SNS の Web 承認番号, name: webApprovalRef, widget: string, hint: 'このリンクの公開承認記録の番号。英数字で始まる英数字・ピリオド・下線・ハイフンで最大120文字。' }
+              - { label: SNS の掲載, name: enabled, widget: boolean, default: false, required: false, hint: '既定はオフです。' }
+          - &site-asset { label: トップ用ロゴ, name: homeLogo, widget: site-asset, required: false, hint: '承認済みのサイトロゴを選択。空欄なら現行の正式ロゴを使用します。' }
+          - { <<: *site-asset, label: フッター用ロゴ, name: footerLogo }
+          - { <<: *site-asset, label: ファビコン, name: favicon, hint: '承認済みの正方形 PNG を選択。32～512px を推奨。素材・トレーラー登録で種別「ファビコン」を選んで追加できます。' }
+          - { <<: *site-asset, label: サイト共通 OGP 画像, name: defaultOgImage, hint: 'ページ固有の OGP と作品・記事の代表画像がない場合に使います。空欄ならフッター用のブランドロゴを使用します。' }
+          - label: トップページ SEO
+            name: homeSeo
+            widget: object
+            required: false
+            hint: '4欄をすべて入力するか、すべて空欄にしてください。空欄なら既存の文言を使用します。'
+            fields:
+              - label: SEO タイトル
+                name: title
+                widget: object
+                required: false
+                fields:
+                  - { label: SEO タイトル（日本語）, name: ja, widget: string, required: false, lateed_requirement: 条件付き必須, hint: 'トップページ SEO を設定する場合は必須。最大80文字。' }
+                  - { label: SEO タイトル（英語）, name: en, widget: string, required: false, lateed_requirement: 条件付き必須, hint: 'トップページ SEO を設定する場合は必須。最大80文字。' }
+              - label: SEO 説明
+                name: description
+                widget: object
+                required: false
+                fields:
+                  - { label: SEO 説明（日本語）, name: ja, widget: text, required: false, lateed_requirement: 条件付き必須, hint: 'トップページ SEO を設定する場合は必須。最大200文字。' }
+                  - { label: SEO 説明（英語）, name: en, widget: text, required: false, lateed_requirement: 条件付き必須, hint: 'トップページ SEO を設定する場合は必須。最大200文字。' }
           - label: 問い合わせ先
             name: contact
             widget: object

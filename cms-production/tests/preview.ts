@@ -35,11 +35,11 @@ export async function isolatedPreview(directory: string) {
         }
       }
     },
-    async build() {
+    async build(mode: 'preview' | 'release' = 'preview') {
       try {
         await exec(process.execPath, [astro, 'build'], {
           cwd: directory,
-          env: { ...process.env, SITE_BUILD_MODE: 'preview', ASTRO_TELEMETRY_DISABLED: '1' },
+          env: { ...process.env, SITE_BUILD_MODE: mode, ASTRO_TELEMETRY_DISABLED: '1' },
         });
       } catch (error) {
         const failure = error as Error & { stdout?: string; stderr?: string };

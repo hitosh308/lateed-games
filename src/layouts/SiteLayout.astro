@@ -3,7 +3,7 @@ import Container from '../components/shared/Container.astro';
 import Footer from '../components/shared/Footer.astro';
 import Header from '../components/shared/Header.astro';
 import { messages, type Language } from '../i18n';
-import { getMedia, getSettings } from '../lib/content';
+import { getBrandLogo, getMedia, getSettings } from '../lib/content';
 import type { LoadedSiteContent } from '../lib/content';
 import type { Route } from '../lib/routing';
 import { getLanguageSwitch, type PageMeta } from '../lib/seo';
@@ -21,7 +21,8 @@ const { lang, route, meta, content, theme = 'brand' } = Astro.props;
 const ui = messages[lang];
 const preview = content.options.mode === 'preview';
 const settings = getSettings(lang, content);
-const logo = getMedia('brand-logo-navy', lang, content);
+const logo = getBrandLogo('footerLogo', lang, content);
+const favicon = getMedia(content.settings.favicon, lang, content);
 ---
 
 <!doctype html>
@@ -29,6 +30,7 @@ const logo = getMedia('brand-logo-navy', lang, content);
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    {favicon && <link rel="icon" type="image/png" href={favicon.path} sizes={`${favicon.width}x${favicon.height}`} />}
     <title>{meta.title}</title>
     <meta name="description" content={meta.description} />
     {meta.noindex && <meta name="robots" content="noindex" />}
@@ -66,7 +68,7 @@ const logo = getMedia('brand-logo-navy', lang, content);
         <slot />
       </Container>
     </main>
-    {'lang' in route && <Footer route={route} settings={settings} logo={logo?.kind === 'logo' ? logo : undefined} />}
+    {'lang' in route && <Footer route={route} settings={settings} logo={logo} />}
   </body>
 </html>
 

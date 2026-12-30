@@ -40,3 +40,36 @@ export function isNewsExternalUrl(value: string): boolean {
   return url.protocol === 'https:' && !url.username && !url.password && !url.port
     && host.test(url.hostname) && !/\.(?:localhost|local|internal|test|onion)$/.test(url.hostname);
 }
+
+export const socialKinds = ['x', 'instagram', 'youtube', 'bluesky'] as const;
+type SocialKind = typeof socialKinds[number];
+
+// Compare identities without rewriting the saved URL. Channel IDs are case-sensitive.
+export function socialProfileKey(kind: SocialKind, value: string): string | undefined {
+  const url = httpsUrl(value);
+  if (!url || /[?#]/.test(value) || !isSocialProfileUrl(kind, url)) return;
+  const path = url.pathname.replace(/\/$/, '');
+  const profile = kind === 'youtube' && !path.startsWith('/@')
+    ? '/channel/' + path.split('/').at(-1)
+    : path.toLowerCase();
+  return kind + ':' + profile;
+}
+
+function isSocialProfileUrl(kind: SocialKind, { hostname, pathname }: URL): boolean {
+  switch (kind) {
+    case 'x':
+      return (hostname === 'x.com' || hostname === 'twitter.com')
+        && /^\/[a-z0-9_]{1,15}\/?$/i.test(pathname)
+        && !/^\/(?:home|search|explore|intent|share|login|logout|signup|settings|messages|notifications|i|tos|privacy|compose)\/?$/i.test(pathname);
+    case 'instagram':
+      return (hostname === 'www.instagram.com' || hostname === 'instagram.com')
+        && /^\/[a-z0-9_][a-z0-9_.]{0,29}\/?$/i.test(pathname)
+        && !/^\/(?:accounts|about|direct|explore|p|reel|reels|stories|developer|legal)\/?$/i.test(pathname);
+    case 'youtube':
+      return (hostname === 'www.youtube.com' || hostname === 'youtube.com')
+        && /^\/(?:@[a-z0-9_][a-z0-9_.-]{2,29}|channel\/UC[a-z0-9_-]{22})\/?$/i.test(pathname);
+    case 'bluesky':
+      return hostname === 'bsky.app'
+        && /^\/profile\/(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]\/?$/.test(pathname);
+  }
+}
