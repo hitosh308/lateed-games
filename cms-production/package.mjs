@@ -10,7 +10,7 @@ import { parse, stringify } from 'yaml';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const decapIntegrity = '4dee00f3b9dac859ad589cdfe7a821eb38e7f6dc8ffd0da7b21e6a0ef248b4d8';
 const localAuth = 'storageKey="decap-cms-user";retrieve(){const e=window.localStorage.getItem(this.storageKey);return e&&JSON.parse(e)}store(e){window.localStorage.setItem(this.storageKey,JSON.stringify(e))}logout(){window.localStorage.removeItem(this.storageKey)}';
-const memoryAuth = 'user=null;retrieve(){return this.user}store(user){this.user=user}logout(){this.user=null}';
+const memoryAuth = 'user=null;retrieve(){return this.user}store(user){this.user=user;window.LateedCmsEditor.setMediaSession(user)}logout(){this.user=null;window.LateedCmsEditor.setMediaSession(null)}';
 const handshakeStart = 'handshakeCallback(e,t){const n=';
 const handshake = 'r.data==="authorizing:"+e.provider&&r.origin===this.base_origin';
 const acknowledgeOnce = 'return window.removeEventListener("message",n,!1),window.addEventListener("message",this.authorizeCallback(e,t),!1),this.authWindow.postMessage(r.data,r.origin)';
@@ -147,6 +147,9 @@ export async function stageCms(destination) {
     }
   }
   await copyFile(join(root, 'cms-prototype/device-validation/decap-LICENSE.txt'), join(outputVendor, 'decap-LICENSE.txt'));
+  for (const name of ['image-size', 'mp4box']) {
+    await copyFile(join(root, 'node_modules', name, 'LICENSE'), join(outputVendor, name + '-LICENSE.txt'));
+  }
 
   await copyFile(join(sources, 'oauth/.htaccess'), join(oauth, '.htaccess'));
   for (const file of ['auth.php', 'callback.php']) {
@@ -158,7 +161,7 @@ export async function stageCms(destination) {
   await copyFile(join(root, 'cms-prototype/oauth/broker.php'), join(privateDir, 'broker.php'));
   await chmod(join(privateDir, 'oauth.example.json'), 0o600);
   await mkdir(join(destination, 'docs'));
-  for (const file of ['WEB-010A-owner.md', 'WEB-010A-acceptance.md', 'WEB-010C-owner.md', 'WEB-010C-AUTH-FIX01.md', 'WEB-012-owner.md']) {
+  for (const file of ['WEB-010A-owner.md', 'WEB-010A-acceptance.md', 'WEB-010C-owner.md', 'WEB-010C-AUTH-FIX01.md', 'WEB-012-owner.md', 'WEB-017-owner.md']) {
     await copyFile(join(root, 'docs/cms-production', file), join(destination, 'docs', file));
   }
 }

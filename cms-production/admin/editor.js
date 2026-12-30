@@ -1,4 +1,5 @@
 import { parse as parseYaml, stringify } from 'yaml';
+import { createMediaEditor } from './media-editor.js';
 import { isSlug } from '../../src/lib/routing.ts';
 import {
   faqSchema, gameSchema, gameShared, legalSchema, mediaSchema, postSchema, postShared, settingsSchema,
@@ -226,7 +227,7 @@ async function saveJson(collection, data) {
       if (registry.items.length !== approved.items.length || registry.items.some((item, index) =>
         !item.githubApproved || !item.webApproved || metadata(item) !== metadata(approved.items[index]),
       )) {
-        throw new Error('説明文と代替テキストのみ更新できます。素材登録は承認後に Git PR で行ってください。');
+        throw new Error('説明文と代替テキストのみ更新できます。新しい素材は素材・トレーラー登録から追加してください。');
       }
       return registry;
     }
@@ -272,6 +273,8 @@ function registerEditor(CMS, h) {
     });
   }
 }
+
+export const setMediaSession = createMediaEditor();
 
 window.CMS_MANUAL_INIT = true;
 const script = document.createElement('script');

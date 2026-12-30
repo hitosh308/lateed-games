@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { cp, mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import sharp from 'sharp';
@@ -36,8 +37,7 @@ export async function copyMediaFixtureProject(root: string, target: string) {
     ...['src', 'package.json', 'astro.config.mjs', 'tsconfig.json'].map((path) =>
       cp(join(root, path), join(target, path), {
         recursive: true,
-        filter: (source) => source !== join(root, 'src/content')
-          && source !== join(root, 'src/components/game/trailer-registrations.ts'),
+        filter: (source) => source !== join(root, 'src/content'),
       })),
     linkFixturePackages(root, target),
     mkdir(join(target, 'public')),
@@ -48,6 +48,31 @@ export async function copyMediaFixtureProject(root: string, target: string) {
     'src/content/support/faq.json': '{"schemaVersion":1,"items":[]}',
     'src/content/media/registry.json': '{"schemaVersion":1,"items":[]}',
     'src/content/media/web-009a-imp02-approval.json': '{"files":[]}',
-    'src/components/game/trailer-registrations.ts': 'export const trailerRegistrations = {};\n',
+    'src/content/media/trailers.json': '{}',
+  });
+}
+
+export async function registerLegacyFixtureTrailers<T extends Record<string, {
+  src: string;
+  captions: { ja: string; en: string };
+}>>(
+  project: string,
+  catalog: T,
+  video: Buffer,
+) {
+  const binaries: Record<string, Buffer> = {};
+  for (const { src, captions } of Object.values(catalog)) {
+    binaries['public' + src] = video;
+    for (const path of Object.values(captions)) {
+      binaries['public' + path] = Buffer.from('WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nFixture caption\n');
+    }
+  }
+  const files = Object.entries(binaries).map(([path, bytes]) => ({
+    path, size: bytes.byteLength, sha256: createHash('sha256').update(bytes).digest('hex'), githubApproved: true, webApproved: true,
+  }));
+  await writeFixtureFiles(project, {
+    ...binaries,
+    'src/content/media/trailers.json': JSON.stringify(catalog),
+    'src/content/media/web-009a-imp02-approval.json': JSON.stringify({ approvalRef: 'FIXTURE', files }),
   });
 }

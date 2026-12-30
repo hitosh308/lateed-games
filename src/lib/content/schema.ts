@@ -1,6 +1,7 @@
 import { z } from 'astro/zod';
 import { isSlug } from '../routing.ts';
 import { isInternalLink } from './links.ts';
+import { captionLimit, imageLimit, trailerLimit } from './media-inspection.ts';
 
 const schemaVersion = z.literal(1);
 const publication = z.enum(['draft', 'ready']);
@@ -109,6 +110,17 @@ export const faqSchema = z.strictObject({
   })),
 });
 
+const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
+const byteRecord = (limit: number) => z.strictObject({ sha256, size: z.number().int().positive().max(limit) });
+export const mediaSubmissionSchema = z.strictObject({
+  approvedBy: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/),
+  recordedAt: z.iso.datetime(),
+  githubApproved: z.literal(true),
+  webApproved: z.literal(true),
+  githubApprovalRef: approvalRef,
+  webApprovalRef: approvalRef,
+});
+
 export const mediaExtPattern = /\.(png|jpe?g|webp|avif)$/;
 const mediaPath = z.string().max(240).regex(/^\/media\/(?:[a-z0-9][a-z0-9_-]*\/)*[a-z0-9][a-z0-9_-]*\.(?:png|jpe?g|webp|avif)$/);
 export const mediaSchema = z.strictObject({
@@ -126,8 +138,51 @@ export const mediaSchema = z.strictObject({
     webApproved: boolean,
     githubApprovalRef: approvalRef,
     webApprovalRef: approvalRef,
-  })),
+    inspection: byteRecord(imageLimit).extend({
+      format: z.enum(['jpeg', 'png', 'webp']),
+      approvedBy: mediaSubmissionSchema.shape.approvedBy,
+      recordedAt: mediaSubmissionSchema.shape.recordedAt,
+    }).optional(),
+  }).refine(({ id, path, inspection, githubApproved, webApproved }) => {
+    if (!inspection) return !path.startsWith('/media/cms/');
+    const extension = inspection.format === 'jpeg' ? 'jpg' : inspection.format;
+    return githubApproved && webApproved && path === `/media/cms/${id}.${extension}`;
+  }, 'Invalid CMS media path, inspection or approval')),
 });
+
+export const trailerCatalogSchema = z.record(slug, z.strictObject({
+  src: z.templateLiteral(['/trailers/', z.string(), '.', z.enum(['mp4', 'webm'])]),
+  posterAsset: slug,
+  webApprovalRef: approvalRef,
+  durationSeconds: z.number().int().positive(),
+  captions: z.strictObject({
+    ja: z.templateLiteral(['/trailers/', z.string(), '.vtt']),
+    en: z.templateLiteral(['/trailers/', z.string(), '.vtt']),
+  }),
+  burnedInCaptionLanguage: z.enum(['ja', 'en']).optional(),
+  description: bilingual(1500, true).optional(),
+  submission: mediaSubmissionSchema.extend({
+    licenseRecordId: approvalRef,
+    files: z.strictObject({ video: byteRecord(trailerLimit), ja: byteRecord(captionLimit), en: byteRecord(captionLimit) }),
+  }).optional(),
+})).superRefine((catalog, context) => {
+  const hashes = new Set<string>();
+  for (const [slug, entry] of Object.entries(catalog)) {
+    const root = `/trailers/${slug}/`;
+    const { src, captions, submission } = entry;
+    const issue = () => context.addIssue({ code: 'custom', path: [slug], message: 'Invalid trailer paths, duplicate video or approval' });
+    if (submission) {
+      const hash = submission.files.video.sha256;
+      if (src !== root + hash + '.mp4' || captions.ja !== root + hash + '-ja.vtt'
+        || captions.en !== root + hash + '-en.vtt' || entry.webApprovalRef !== submission.webApprovalRef
+        || !entry.description || hashes.has(hash) || submission.files.ja.sha256 === submission.files.en.sha256) issue();
+      hashes.add(hash);
+    } else if (!/^[a-z0-9][a-z0-9_-]*\.(mp4|webm)$/.test(src.slice(root.length)) || !src.startsWith(root)
+      || !Object.values(captions).every(path => path.startsWith(root) && /^[a-z0-9][a-z0-9_-]*\.vtt$/.test(path.slice(root.length)))
+      || captions.ja === captions.en) issue();
+  }
+});
+export type TrailerCatalog = z.infer<typeof trailerCatalogSchema>;
 
 export const legalSchema = z.strictObject({ schemaVersion, ...publishable, title, revisedDate: isoDate, seo });
 

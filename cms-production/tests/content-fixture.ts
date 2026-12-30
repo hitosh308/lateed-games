@@ -17,6 +17,7 @@ export const cmsContent = {
     ...input.settings, contact: { state: 'available', email: 'original@example.invalid', webApprovalRef: 'fixture' },
   }),
   'src/content/support/faq.json': JSON.stringify({ schemaVersion: 1, items: [] }),
+  'src/content/media/trailers.json': '{}',
   'src/content/media/registry.json': JSON.stringify({ schemaVersion: 1, items: media }),
 };
 

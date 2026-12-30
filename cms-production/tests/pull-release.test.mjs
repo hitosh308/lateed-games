@@ -6,10 +6,9 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { stageStatic } from '../build-release.mjs';
-import { packageRelease, signRelease } from '../package-static-release.mjs';
+import { fixtureRepository as repo, signedPublication } from './signed-publication.mjs';
 import layout from '../release-layout.json' with { type: 'json' };
 
-const repo = 'https://github.com/hitosh308/lateed-games';
 const deploy = fileURLToPath(new URL('../deploy-static.sh', import.meta.url));
 const poll = fileURLToPath(new URL('./release-pull-fixture.php', import.meta.url));
 const keys = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
@@ -65,7 +64,6 @@ async function setup(t) {
 async function publication(home, sequence, digit, { mutate, ciRun = sequence } = {}) {
   const sha = digit.repeat(40);
   const ci = repo + '/actions/runs/' + ciRun;
-  const tag = `lateed-static-${sequence}-${sha}`;
   const output = join(home, 'bundle-' + sequence);
   const dist = join(output, 'dist');
   await mkdir(dist, { recursive: true });
@@ -78,31 +76,7 @@ async function publication(home, sequence, digit, { mutate, ciRun = sequence } =
   await stageStatic(dist, site, sha, {
     url: ci, headSha: sha, headBranch: 'main', event: 'push', status: 'completed', conclusion: 'success',
   });
-  await packageRelease(site, output, sha);
-  const archive = join(output, 'lateed-static.zip');
-  const descriptor = join(output, 'publication.json');
-  if (mutate) {
-    await mutate({ site, archive });
-    const bytes = await readFile(archive);
-    const fields = JSON.parse(await readFile(descriptor));
-    await writeFile(descriptor, JSON.stringify({
-      ...fields, size: bytes.length, zipSha256: createHash('sha256').update(bytes).digest('hex'),
-    }));
-  }
-  await signRelease(output, sha, String(sequence), privateKey);
-  const { zipSha256, size } = JSON.parse(await readFile(descriptor));
-  return {
-    archive,
-    ref: { ref: 'refs/tags/' + tag, object: { type: 'commit', sha } },
-    release: {
-      tag_name: tag, draft: false, prerelease: false, immutable: true, html_url: repo + '/releases/tag/' + tag,
-      body: await readFile(join(output, 'release-notes.json'), 'utf8'),
-      assets: [{
-        name: 'lateed-static.zip', size, state: 'uploaded', digest: 'sha256:' + zipSha256,
-        browser_download_url: repo + '/releases/download/' + tag + '/lateed-static.zip',
-      }],
-    },
-  };
+  return signedPublication(site, output, sha, sequence, privateKey, mutate);
 }
 
 function ok(result, calls) {
