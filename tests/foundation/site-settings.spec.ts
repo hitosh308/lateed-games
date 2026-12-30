@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { messages } from '../../src/i18n/index.ts';
-import { isSocialProfileUrl } from '../../src/lib/content/links.ts';
+import { socialProfileKey } from '../../src/lib/content/links.ts';
 import { mediaSchema, settingsSchema } from '../../src/lib/content/schema.ts';
 import { validateContent } from '../../src/lib/content/validate.ts';
 import { getBrandLogo, getSettings } from '../../src/lib/content/views.ts';
@@ -16,9 +16,9 @@ const social = {
 test('WEB-019 validates approved profile links even when listing is off, and requires all four SEO values', () => {
   const { settings } = fixtureInput();
   expect(settingsSchema.parse({ ...settings, socialLinks: [social] }).socialLinks).toEqual([social]);
-  expect(isSocialProfileUrl('instagram', 'https://www.instagram.com/web019_fixture/')).toBe(true);
-  expect(isSocialProfileUrl('youtube', 'https://www.youtube.com/@web019_fixture')).toBe(true);
-  expect(isSocialProfileUrl('bluesky', 'https://bsky.app/profile/web019-fixture.bsky.social')).toBe(true);
+  expect(socialProfileKey('instagram', 'https://www.instagram.com/web019_fixture/')).toBe('instagram:/web019_fixture');
+  expect(socialProfileKey('youtube', 'https://www.youtube.com/@web019_fixture')).toBe('youtube:/@web019_fixture');
+  expect(socialProfileKey('bluesky', 'https://bsky.app/profile/web019-fixture.bsky.social')).toBe('bluesky:/profile/web019-fixture.bsky.social');
   for (const url of [
     'http://x.com/web019_fixture', 'https://x.com.example.invalid/web019_fixture',
     'https://x.com@other.invalid/web019_fixture', 'https://x.com:443/web019_fixture',
@@ -34,6 +34,30 @@ test('WEB-019 validates approved profile links even when listing is off, and req
     expect(settingsSchema.safeParse({ ...settings, socialLinks: [{ ...social, ...invalid }] }).success).toBe(false);
   }
   expect(settingsSchema.safeParse({ ...settings, homeSeo: { title: { ja: '日本語', en: 'English' } } }).success).toBe(false);
+});
+
+test('WEB-019-FIX01 compares supported profile URL forms without conflating distinct accounts', () => {
+  const { settings } = fixtureInput();
+  for (const [kind, url, duplicate] of [
+    ['x', social.url, social.url],
+    ['x', social.url, 'https://twitter.com/WEB019_FIXTURE/'],
+    ['instagram', 'https://www.instagram.com/web019_fixture', 'https://instagram.com/WEB019_FIXTURE/'],
+    ['youtube', 'https://www.youtube.com/@web019_fixture', 'https://youtube.com/@WEB019_FIXTURE/'],
+    ['youtube', 'https://www.youtube.com/channel/UCAbcdefghijklmnopqrstuv', 'https://youtube.com/channel/UCAbcdefghijklmnopqrstuv/'],
+    ['bluesky', 'https://bsky.app/profile/web019-fixture.bsky.social', 'https://bsky.app/profile/web019-fixture.bsky.social/'],
+  ] as const) {
+    const socialLinks = [{ ...social, kind, url }, { ...social, kind, url: duplicate, enabled: false }];
+    const result = settingsSchema.safeParse({ ...settings, socialLinks });
+    expect(result.error?.issues).toEqual([
+      expect.objectContaining({ path: ['socialLinks', 1, 'url'], message: 'Duplicate social profile' }),
+    ]);
+  }
+  const socialLinks = [
+    social, { ...social, url: 'https://x.com/web019_second' },
+    { ...social, kind: 'youtube', url: 'https://youtube.com/channel/UCAbcdefghijklmnopqrstuv' },
+    { ...social, kind: 'youtube', url: 'https://youtube.com/channel/UCabcdefghijklmnopqrstuv' },
+  ];
+  expect(settingsSchema.parse({ ...settings, socialLinks }).socialLinks).toEqual(socialLinks);
 });
 
 test('WEB-019 preserves defaults, resolves OGP priority and rejects invalid media references', () => {

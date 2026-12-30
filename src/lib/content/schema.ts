@@ -1,6 +1,6 @@
 import { z } from 'astro/zod';
 import { isSlug } from '../routing.ts';
-import { isInternalLink, isNewsExternalUrl, isSocialProfileUrl, socialKinds } from './links.ts';
+import { isInternalLink, isNewsExternalUrl, socialKinds, socialProfileKey } from './links.ts';
 import { captionLimit, imageLimit, trailerLimit } from './media-inspection.ts';
 
 import { isFaviconPng } from './site-settings.ts';
@@ -100,9 +100,21 @@ export const settingsSchema = z.strictObject({
     label: bilingual(80),
     enabled: boolean,
     webApprovalRef: approvalRef,
-  }).refine(({ kind, url }) => isSocialProfileUrl(kind, url), {
-    path: ['url'], message: 'Expected an HTTPS profile URL for the selected social service',
-  })),
+  })).superRefine((links, context) => {
+    const seen = new Set<string>();
+    for (const [index, { kind, url }] of links.entries()) {
+      const profile = socialProfileKey(kind, url);
+      const path = [index, 'url'];
+      if (!profile) {
+        context.addIssue({ code: 'custom', path, message: 'Expected an HTTPS profile URL for the selected social service' });
+        continue;
+      }
+      if (seen.has(profile)) {
+        context.addIssue({ code: 'custom', path, message: 'Duplicate social profile' });
+      }
+      seen.add(profile);
+    }
+  }),
   homeLogo: slug.optional(),
   footerLogo: slug.optional(),
   favicon: slug.optional(),

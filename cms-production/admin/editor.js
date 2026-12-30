@@ -86,6 +86,7 @@ function issueMessage(issue, source) {
   if (issue.message === 'Expected an HTTPS profile URL for the selected social service') {
     return '選択した SNS のプロフィールに対応する安全な HTTPS URL を入力してください。';
   }
+  if (issue.message === 'Duplicate social profile') return '同じ SNS プロフィールは1回まで登録できます。掲載停止中のリンクも対象です。';
   if (issue.message === 'Duplicate external URL') return '同じ URL は1回まで登録できます。';
   if (issue.path.at(-1) === 'externalLinks' && issue.code === 'too_big') return '最大30件まで登録できます。';
   if (issue.message === 'Duplicate gallery ID') return '同じ素材は1回まで選択できます。';

@@ -1406,6 +1406,64 @@ test('WEB-017 validates images before sending and creates one approved image PR'
   expect(await preview.page('ja/games/fixture-existing-game')).toContain('/media/cms/approved-fixture.png');
 });
 
+test('WEB-019-FIX01 rejects duplicate SNS profiles and saves different accounts of the same kind', async ({
+  cms: { page, github }, preview,
+}) => {
+  const settingsPath = 'src/content/settings/site.json';
+  const initial = settingsSchema.parse(JSON.parse(github.raw(settingsPath)!));
+  const first = {
+    kind: 'x', url: 'https://x.com/web019_fixture', enabled: true,
+    label: { ja: '隔離テスト 1', en: 'SNS fixture 1' }, webApprovalRef: 'FIXTURE-SNS-01',
+  } as const;
+  github.replaceMain(settingsPath, JSON.stringify({ ...initial, socialLinks: [first] }));
+
+  await signIn(page);
+  await page.getByTestId('settings').click();
+  await page.locator('a[href="#/collections/settings/entries/site"]').click();
+  await page.getByRole('button', { name: /Add SNS リンク|追加.*SNS リンク|SNS リンク.*追加/i }).click();
+  await page.getByRole('combobox', { name: /^SNS 種別/ }).last().click();
+  await page.getByRole('option', { name: 'X', exact: true }).click();
+  const second = {
+    ...first, url: 'https://twitter.com/WEB019_FIXTURE/', label: { ja: '隔離テスト 2', en: 'SNS fixture 2' },
+    webApprovalRef: 'FIXTURE-SNS-02',
+  };
+  const url = page.getByLabel(/^SNS プロフィール URL/).last();
+  await url.fill(second.url);
+  await page.getByLabel(/^SNS 表示名（日本語）/).last().fill(second.label.ja);
+  await page.getByLabel(/^SNS 表示名（英語）/).last().fill(second.label.en);
+  await page.getByLabel(/^SNS の Web 承認番号/).last().fill(second.webApprovalRef);
+
+  const saveButton = page.getByRole('button', { name: '保存', exact: true });
+  const error = page.getByRole('alert').filter({ hasText: /2件目.*同じ SNS プロフィールは1回まで登録できます/ });
+  const toggle = page.getByRole('switch', { name: /^SNS の掲載/ }).last();
+  await expect(toggle).toHaveAttribute('aria-checked', 'false');
+  await saveButton.click();
+  await expect(error).toBeVisible();
+  await toggle.click();
+  await saveButton.click();
+  await expect(error).toHaveCount(2);
+  expect(github.writes).toEqual([]);
+
+  const distinct = { ...second, url: 'https://x.com/web019_second' };
+  await url.press('ControlOrMeta+a');
+  await url.press('Backspace');
+  await url.fill(distinct.url);
+  const pull = await save(page, github, 'settings', 'site');
+  expect(github.files(pull.head.sha)).toEqual([settingsPath]);
+  expect(JSON.parse(github.raw(settingsPath, pull.head.sha)!)).toEqual({ ...initial, socialLinks: [first, distinct] });
+
+  await preview.apply(github, pull.head.sha);
+  await preview.build('release');
+  for (const lang of ['ja', 'en'] as const) {
+    const html = await preview.page(lang);
+    for (const link of [first, distinct]) expect(html).toContain(`href="${link.url}" rel="external">${link.label[lang]}</a>`);
+  }
+  for (const enabled of [true, false]) {
+    await preview.seed({ [settingsPath]: JSON.stringify({ ...initial, socialLinks: [first, { ...second, enabled }] }) });
+    await expect(preview.build('release')).rejects.toThrow('Duplicate social profile');
+  }
+});
+
 test('WEB-019 registers assets, saves bilingual settings and renders the isolated release', async ({
   cms: { page, github, serveFrom }, preview,
 }) => {

@@ -44,10 +44,18 @@ export function isNewsExternalUrl(value: string): boolean {
 export const socialKinds = ['x', 'instagram', 'youtube', 'bluesky'] as const;
 type SocialKind = typeof socialKinds[number];
 
-export function isSocialProfileUrl(kind: SocialKind, value: string): boolean {
+// Compare identities without rewriting the saved URL. Channel IDs are case-sensitive.
+export function socialProfileKey(kind: SocialKind, value: string): string | undefined {
   const url = httpsUrl(value);
-  if (!url || /[?#]/.test(value)) return false;
-  const { hostname, pathname } = url;
+  if (!url || /[?#]/.test(value) || !isSocialProfileUrl(kind, url)) return;
+  const path = url.pathname.replace(/\/$/, '');
+  const profile = kind === 'youtube' && !path.startsWith('/@')
+    ? '/channel/' + path.split('/').at(-1)
+    : path.toLowerCase();
+  return kind + ':' + profile;
+}
+
+function isSocialProfileUrl(kind: SocialKind, { hostname, pathname }: URL): boolean {
   switch (kind) {
     case 'x':
       return (hostname === 'x.com' || hostname === 'twitter.com')
