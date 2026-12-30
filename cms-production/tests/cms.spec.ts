@@ -587,7 +587,7 @@ test('creates bilingual news and moves its PR to review', async ({ cms: { page, 
   await page.getByRole('option', { name: 'update', exact: true }).click();
   await page.getByLabel(/^更新日（/).first().fill('2026-01-02');
   await page.getByRole('combobox', { name: /^記事画像/ }).first().fill('fixture-concept');
-  await page.getByRole('option', { name: /fixture-concept/ }).click();
+  await page.getByRole('option', { name: /fixture-concept/ }).and(page.locator(':not(option)')).click();
   await page.getByLabel(/^重要告知/).first().click();
   await page.getByLabel(/^この言語の公開承認/).first().click();
   await page.getByRole('button', { name: '保存', exact: true }).click();
