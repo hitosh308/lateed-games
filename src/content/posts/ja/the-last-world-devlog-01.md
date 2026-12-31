@@ -3,15 +3,17 @@ excerpt: "近未来科学ファンタジーRPG『THE LAST
   WORLD』の最初の開発日誌。戦闘イラストとイベント演出の進展、そして実際に遊んで見えてきた課題をお伝えします。"
 important: false
 localeReady: false
-publication: "draft"
+publication: "ready"
 featuredImage: "tlw-black-ship"
 schemaVersion: 1
 title: "開発日誌 #01｜ゲームは動いた。ここから、冒険にする。"
 type: "devlog"
+webApprovalRef: "DEVLOG-01"
 seo:
   title: "THE LAST WORLD 開発日誌 #01｜最初の試遊とこれから"
   description: "LATEED GAMES初のRPG『THE LAST WORLD ― 終焉の彼方
     ―』。戦闘イラスト・イベント演出の実装と、試遊で見えた町の表現、物語、戦闘の改善課題を紹介します。"
+publishDate: "2026-12-31"
 ---
 こんにちは、LATEED GAMESです。
 
