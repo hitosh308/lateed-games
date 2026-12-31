@@ -2,7 +2,7 @@
 excerpt: "近未来科学ファンタジーRPG『THE LAST
   WORLD』の最初の開発日誌。戦闘イラストとイベント演出の進展、そして実際に遊んで見えてきた課題をお伝えします。"
 important: false
-localeReady: false
+localeReady: true
 publication: "ready"
 featuredImage: "tlw-black-ship"
 schemaVersion: 1

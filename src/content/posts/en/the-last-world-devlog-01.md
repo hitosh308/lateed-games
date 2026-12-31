@@ -3,7 +3,7 @@ excerpt: "Our first THE LAST WORLD dev diary covers battle illustrations, story
   presentation, and what we learned from playing an early build of our science
   fantasy RPG."
 important: false
-localeReady: false
+localeReady: true
 publication: "ready"
 featuredImage: "tlw-black-ship"
 schemaVersion: 1
