@@ -4,16 +4,18 @@ excerpt: "Our first THE LAST WORLD dev diary covers battle illustrations, story
   fantasy RPG."
 important: false
 localeReady: false
-publication: "draft"
+publication: "ready"
 featuredImage: "tlw-black-ship"
 schemaVersion: 1
 title: "Dev Diary #01 | The Game Runs. Now Let’s Make It an Adventure."
 type: "devlog"
+webApprovalRef: "DEVLOG-01"
 seo:
   title: "THE LAST WORLD Dev Diary #01 | First Playtest and Next Steps"
   description: "LATEED GAMES shares progress on THE LAST WORLD, its science
     fantasy RPG, and the lessons an early playtest taught us about the world,
     storytelling, and combat."
+publishDate: "2026-12-31"
 ---
 Hello from LATEED GAMES!
 
