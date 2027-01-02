@@ -1,17 +1,40 @@
 {
   "the-last-world": {
+    "src": "/trailers/the-last-world/285c0e3b1d350b5924a359eebef73b4a1f11fdec2295ae51138e29d9741803ba.mp4",
     "posterAsset": "tlw-siblings",
-    "webApprovalRef": "WEB-009A-IMP02-OWNER-20261228",
-    "src": "/trailers/the-last-world/trailer.mp4",
-    "durationSeconds": 64,
+    "webApprovalRef": "20270102-TRL-01",
+    "durationSeconds": 60,
     "captions": {
-      "ja": "/trailers/the-last-world/ja.vtt",
-      "en": "/trailers/the-last-world/en.vtt"
+      "ja": "/trailers/the-last-world/285c0e3b1d350b5924a359eebef73b4a1f11fdec2295ae51138e29d9741803ba-ja.vtt",
+      "en": "/trailers/the-last-world/285c0e3b1d350b5924a359eebef73b4a1f11fdec2295ae51138e29d9741803ba-en.vtt"
     },
     "burnedInCaptionLanguage": "ja",
     "description": {
       "ja": "月を望む港に波と鐘の音が響く。地図を囲むカイとミナ。海が壁のように立ち上がり、黒い船が現れる。ミナの地図を手に、カイは青い小竜ルクスと港を駆け、光の門を越える。仲間との旅、黒い獣との戦い、ガラス越しに手を伸ばす二人。作品タイトルに続き、濃紺の背景にLATEED GAMESのロゴが映る。",
       "en": "Waves lap against the harbor and a bell rings under the Moon. Kai and Mina lean over a map. A wall of water rises, revealing a black ship. With Mina’s map in hand, Kai runs through the harbor alongside a little blue dragon and crosses a gate of light. He travels with friends and battles a dark beast. Two hands reach toward each other through glass. The title appears, followed by the LATEED GAMES logo on navy blue."
+    },
+    "submission": {
+      "approvedBy": "hitosh308",
+      "recordedAt": "2027-01-02T11:27:03.934Z",
+      "githubApproved": true,
+      "webApproved": true,
+      "githubApprovalRef": "20270102-TRL-01",
+      "webApprovalRef": "20270102-TRL-01",
+      "licenseRecordId": "20270102-TRL-01",
+      "files": {
+        "video": {
+          "sha256": "285c0e3b1d350b5924a359eebef73b4a1f11fdec2295ae51138e29d9741803ba",
+          "size": 19255871
+        },
+        "ja": {
+          "sha256": "37ed4220306be7c240375ee7c2015d3df56c0bfa75fb1ee0bf3ff7ab6225d04e",
+          "size": 664
+        },
+        "en": {
+          "sha256": "8d743eb09d85ade10af3d7e770a1e1aa6e92b61793eabb4fb4e3e4cee45240a8",
+          "size": 591
+        }
+      }
     }
   }
 }
